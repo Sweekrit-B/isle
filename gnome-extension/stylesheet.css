@@ -1838,20 +1838,72 @@
 #isleIsland.isle-glass-dark .isle-dnd-toggle:checked { box-shadow: none; }
 
 /* ── Fork: custom tabs (src/custom/) ───────────────────── */
-.isle-custom-bar { spacing: 10px; padding: 0 0 4px 0; }
-.isle-custom-heading { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
-.isle-custom-status { font-size: 11px; color: rgba(255, 255, 255, 0.46); }
-.isle-custom-body { spacing: 0; }
-.isle-custom-row { spacing: 10px; min-height: 21px; }
-.isle-custom-name { font-size: 12px; color: rgba(255, 255, 255, 0.6); min-width: 76px; }
+.isle-custom-row { spacing: 10px; }
+.isle-custom-caption { font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: rgba(255, 255, 255, 0.5); }
 .isle-custom-value { font-size: 12px; color: rgba(255, 255, 255, 0.92); font-feature-settings: "tnum"; }
-.isle-custom-note { font-size: 11px; color: rgba(255, 140, 120, 0.9); }
-.isle-custom-level { height: 6px; }
-.isle-custom-segmented .isle-segment { padding: 2px 9px; font-size: 11.5px; }
-.isle-custom-stepper { spacing: 4px; }
-.isle-custom-preset { min-width: 96px; text-align: center; }
-.isle-custom-step { padding: 2px; border-radius: 99px; }
-.isle-custom-step:hover { background-color: rgba(255, 255, 255, 0.1); }
-.isle-custom-swatches { spacing: 5px; }
+.isle-custom-strong { font-weight: 600; }
+.isle-custom-note { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.isle-custom-card { spacing: 10px; padding: 10px 12px; border-radius: 14px; background-color: #1c1c1e; }
+.isle-custom-segmented .isle-segment { padding: 4px 11px; font-size: 12px; }
+.isle-custom-swatches { spacing: 9px; }
 .isle-custom-swatch { width: 16px; height: 16px; border-radius: 8px; }
-.isle-custom-swatch:hover, .isle-custom-swatch:focus { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8); }
+.isle-custom-swatch:hover, .isle-custom-swatch:focus, .isle-custom-swatch:checked {
+    box-shadow: 0 0 0 2px #000000, 0 0 0 3.5px #ffffff; }
+.isle-custom-switch { width: 30px; height: 18px; padding: 2px; border-radius: 9px; background-color: #3a3a3c; }
+.isle-custom-switch:checked { background-color: #ffffff; }
+.isle-custom-switch-knob { width: 14px; height: 14px; border-radius: 7px; background-color: #ffffff; }
+.isle-custom-switch:checked .isle-custom-switch-knob { background-color: #000000; }
+.isle-custom-slider { height: 16px; }
+.isle-custom-slider .isle-slider-knob { border-radius: 7px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.isle-custom-hue .isle-slider-track, .isle-custom-warmth .isle-slider-track { border-radius: 5px; background-size: cover; }
+.isle-custom-hue .isle-slider-track { background-image: url("icons/isle-custom-hue-track.svg"); }
+.isle-custom-warmth .isle-slider-track { background-image: url("icons/isle-custom-warmth-track.svg"); }
+.isle-custom-hue .isle-slider-fill, .isle-custom-warmth .isle-slider-fill { background-color: transparent; }
+.isle-custom-hue .isle-slider-knob, .isle-custom-warmth .isle-slider-knob {
+    box-shadow: 0 0 0 2.5px #ffffff, 0 1px 3px rgba(0, 0, 0, 0.6); }
+
+/* ROG */
+.isle-rog-list { spacing: 4px; width: 220px; }
+.isle-rog-list-caption { padding: 0 0 2px 12px; }
+.isle-rog-profile { height: 40px; padding: 0 12px; border-radius: 12px; color: rgba(255, 255, 255, 0.75); }
+.isle-rog-profile:hover { background-color: rgba(255, 255, 255, 0.06); }
+.isle-rog-profile:checked { background-color: #ffffff; color: #000000; }
+.isle-rog-profile-box { spacing: 10px; }
+.isle-rog-profile-name { font-size: 13px; font-weight: 600; }
+.isle-rog-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px; padding: 1px 5px; border-radius: 5px;
+    color: rgba(255, 255, 255, 0.6); background-color: rgba(255, 255, 255, 0.1); }
+.isle-rog-profile:checked .isle-rog-tag { color: rgba(0, 0, 0, 0.6); background-color: rgba(0, 0, 0, 0.08); }
+.isle-rog-side { spacing: 12px; padding-left: 4px; }
+.isle-rog-line { min-height: 28px; }
+.isle-rog-gpu { margin-top: 2px; }
+
+/* System */
+.isle-system-name { min-width: 52px; }
+.isle-system-line .isle-custom-value { min-width: 120px; text-align: right; }
+.isle-system-bottom { padding-top: 3px; }
+.isle-system-fan { color: rgba(255, 255, 255, 0.6); }
+
+/* LEDs */
+.isle-leds-main { spacing: 18px; }
+.isle-leds-controls { spacing: 12px; }
+.isle-leds-power { width: 96px; height: 96px; border-radius: 48px; background-color: #2c2c2e; }
+.isle-leds-power:hover { background-color: #3a3a3c; }
+.isle-leds-kind { width: 128px; }
+.isle-leds-label { min-width: 84px; }
+.isle-leds-amount { min-width: 48px; text-align: right; }
+
+/* Sony */
+.isle-sony-side { width: 140px; spacing: 6px; }
+.isle-sony-name { font-size: 12px; }
+.isle-sony-status { spacing: 6px; }
+.isle-sony-dot { width: 7px; height: 7px; border-radius: 4px; background-color: rgba(255, 255, 255, 0.3); }
+.isle-sony-dot.connected { background-color: #4ade80; }
+.isle-sony-controls { spacing: 10px; }
+.isle-sony-level { min-width: 18px; }
+.isle-sony-ambient .isle-custom-caption { min-width: 40px; }
+.isle-sony-eq-caption { margin-top: 2px; }
+.isle-sony-eq-row { spacing: 6px; }
+.isle-sony-chip { padding: 5px 7px; border-radius: 99px; background-color: #1c1c1e; color: rgba(255, 255, 255, 0.7);
+    font-size: 11px; font-weight: 600; }
+.isle-sony-chip:hover { background-color: #2c2c2e; }
+.isle-sony-chip:checked { background-color: #ffffff; color: #000000; }

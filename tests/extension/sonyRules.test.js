@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {
-    batteryText, connectionText, presetName, replyData, request, stepPreset,
+    artworkName, batteryLevel, batteryText, connectionText, presetName, replyData, request, statusText, stepPreset,
 } from '../../gnome-extension/src/custom/sonyRules.js';
 
 test('requests carry version 1, a fresh id, and params only when given', () => {
@@ -40,4 +40,23 @@ test('presets step around the list, and Manual starts over at Off', () => {
     assert.equal(stepPreset(0xa0, 1), 0x00);
     assert.equal(presetName({preset: 0x16, presetName: ''}), 'Bass Boost');
     assert.equal(presetName({preset: 0xa0, presetName: 'Manual'}), 'Manual');
+});
+
+test('artwork follows the app\'s choice by name, and the ring the emptier side', () => {
+    assert.equal(artworkName('WH-1000XM5'), 'wh-1000xm5.png');
+    assert.equal(artworkName('WF-1000XM4'), 'wf-1000xm4.png');
+    assert.equal(artworkName('LE_WH-1000XM6'), 'wh-1000xm6.png');
+    assert.equal(artworkName('WH-CH520'), null);
+    assert.equal(artworkName(undefined), null);
+    assert.equal(batteryLevel({main: 80}), 0.8);
+    assert.equal(batteryLevel({main: null, left: 70, right: 40}), 0.4);
+    assert.equal(batteryLevel({main: null, left: null, right: null}), null);
+    assert.equal(batteryLevel(null), null);
+});
+
+test('the status line under the name', () => {
+    assert.equal(statusText({connected: true, battery: {main: 80}}), 'Connected · 80%');
+    assert.equal(statusText({connected: true, battery: null}), 'Connected');
+    assert.equal(statusText({connected: false, connectionState: 'retrying'}), 'Reconnecting');
+    assert.equal(statusText({connected: false}), 'Not connected');
 });

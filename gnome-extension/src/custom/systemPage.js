@@ -2,17 +2,18 @@
 // Copyright (C) 2026 Sweekrit Bhatnagar
 
 // The System tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, and the
-// CoolerControl mode, the one thing it changes. It reads
+// CoolerControl mode, the one thing it changes. Each reading is drawn as a line over the last minute. It reads
 // /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it). It polls
 // only while the tab is on screen, and every read is asynchronous.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import St from 'gi://St';
 
-import {LevelBar} from '../widgets.js';
+import {icon} from '../widgets.js';
 import {http, readText, run} from './io.js';
-import {PolledPage, row, segmented, value} from './polledPage.js';
+import {PolledPage, Sparkline, box, caption, note, segmented, value} from './polledPage.js';
 import {
     activeModeUid, batteryText, batteryWatts, cpuShare, degrees, fansText, memory, parseCpuStat, parseMeminfo,
     parseNvidiaSmi, percent, sysNumber,
@@ -21,7 +22,11 @@ import {
 /** How many hwmon and DRM entries to look through. */
 const HWMON_MAX = 24;
 const DRM_MAX = 4;
-const BAR_WIDTH = 220;
+const POLL_MS = 2000;
+/** Samples per line: a minute at POLL_MS. */
+const HISTORY = 30;
+const SPARK_WIDTH = 250;
+const SPARK_HEIGHT = 22;
 /** CoolerControl modes shown as buttons; more are switched in its app. */
 const MODES_SHOWN = 4;
 
@@ -35,21 +40,34 @@ export const TOKEN_PATH = GLib.build_filenamev([GLib.get_user_config_dir(), 'isl
 export const SystemPage = GObject.registerClass(
 class SystemPage extends PolledPage {
     _init(daemon, size) {
-        super._init(daemon, size, {name: 'system', title: 'System', appId: 'io.missioncenter.MissionCenter.desktop',
-            pollMs: 2000});
+        super._init(daemon, size, {name: 'system', appId: 'io.missioncenter.MissionCenter.desktop', pollMs: POLL_MS,
+            spacing: 9});
         this._sources = null;
         this._lastCpu = null;
         this._token = undefined;
         this._modes = null;
+        /** The largest battery draw seen this showing, which scales the power line. */
+        this._peakWatts = 1;
 
-        this._cpu = this._meterRow('CPU');
-        this._gpu = this._meterRow('GPU');
-        this._ram = this._meterRow('RAM');
-        this._fans = value();
-        row(this.body, 'Fans', this._fans);
-        this._coolingNote = value();
+        const top = box('isle-custom-row isle-system-top');
+        top.add_child(caption('Last 60 seconds', {x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+        top.add_child(this.openButton());
+        this.add_child(top);
+
+        this._cpu = this._line('CPU');
+        this._gpu = this._line('GPU');
+        this._ram = this._line('RAM');
+        this._power = this._line('Power');
+
+        this._bottom = box('isle-custom-row isle-system-bottom');
+        this._bottom.add_child(new St.Icon({gicon: icon('isle-custom-fan'), icon_size: 12,
+            style_class: 'isle-system-fan', y_align: Clutter.ActorAlign.CENTER}));
+        this._fans = value('—', {x_expand: true, x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER});
+        this._bottom.add_child(this._fans);
+        this._coolingNote = note('', {y_align: Clutter.ActorAlign.CENTER});
+        this._bottom.add_child(this._coolingNote);
         this._modeSwitch = null;
-        this._coolingRow = row(this.body, 'Cooling', this._coolingNote);
+        this.add_child(this._bottom);
     }
 
     onActivate() {
@@ -61,15 +79,25 @@ class SystemPage extends PolledPage {
 
     onDeactivate() {
         super.onDeactivate();
-        // The next showing starts a fresh CPU sample rather than averaging over the time away.
+        // The next showing starts fresh lines, and a fresh CPU sample rather than an average over the time away.
         this._lastCpu = null;
+        this._peakWatts = 1;
+        for (const line of [this._cpu, this._gpu, this._ram, this._power])
+            line.spark.clear();
     }
 
-    _meterRow(name) {
-        const meter = new LevelBar({width: BAR_WIDTH, styleClass: 'isle-custom-level'});
-        const text = value();
-        const box = row(this.body, name, meter, text);
-        return {title: box.get_first_child(), meter, value: text};
+    /** A reading's row: its name, its line over the last minute, and its value now. */
+    _line(name) {
+        const line = box('isle-custom-row isle-system-line');
+        const title = caption(name, {style_class: 'isle-custom-caption isle-system-name',
+            y_align: Clutter.ActorAlign.CENTER});
+        const spark = new Sparkline({width: SPARK_WIDTH, height: SPARK_HEIGHT, length: HISTORY});
+        const text = value('—', {y_align: Clutter.ActorAlign.CENTER});
+        line.add_child(title);
+        line.add_child(spark);
+        line.add_child(text);
+        this.add_child(line);
+        return {title, spark, value: text};
     }
 
     async refresh(cancellable) {
@@ -141,27 +169,33 @@ class SystemPage extends PolledPage {
     }
 
     _show({cpu, gpu, mem, battery, fans}) {
-        this._cpu.meter.level = cpu.share ?? 0;
-        this._cpu.value.text = [percent(cpu.share), degrees(cpu.temp)].filter(Boolean).join(' · ');
+        this._cpu.spark.push(cpu.share);
+        this._cpu.value.text = [percent(cpu.share), degrees(cpu.temp)].filter(Boolean).join(' · ') || '—';
 
         if (gpu.dgpu) {
             const {share, temp, watts} = gpu.dgpu;
             this._gpu.title.text = 'GPU';
-            this._gpu.meter.level = share ?? 0;
+            this._gpu.spark.push(share);
             this._gpu.value.text = [percent(share), degrees(temp), watts === null ? '' : `${Math.round(watts)} W`]
-                .filter(Boolean).join(' · ');
+                .filter(Boolean).join(' · ') || '—';
         } else {
             // On the integrated GPU: say whether the dGPU sleeps, is on without nvidia-smi answering, or is missing.
-            this._gpu.title.text = 'iGPU';
-            this._gpu.meter.level = gpu.igpu ?? 0;
+            this._gpu.title.text = 'IGPU';
+            this._gpu.spark.push(gpu.igpu);
             const dgpu = !gpu.hasDgpu ? '' : gpu.dgpuAwake ? 'dGPU on' : 'dGPU asleep';
-            this._gpu.value.text = [percent(gpu.igpu), dgpu].filter(Boolean).join(' · ');
+            this._gpu.value.text = [percent(gpu.igpu), dgpu].filter(Boolean).join(' · ') || '—';
         }
 
-        this._ram.meter.level = mem ? mem.used / mem.total : 0;
+        this._ram.spark.push(mem ? mem.used / mem.total : null);
         this._ram.value.text = mem ? memory(mem) : '—';
-        // Battery draw sits beside the heading, which leaves the rows room for cooling.
-        this.status = `Battery ${batteryText(battery)}`;
+
+        // The power line is scaled to the largest draw seen this showing.
+        const watts = typeof battery?.watts === 'number' ? Math.abs(battery.watts) : null;
+        if (watts !== null)
+            this._peakWatts = Math.max(this._peakWatts, watts);
+        this._power.spark.push(watts === null ? null : watts / this._peakWatts);
+        this._power.value.text = batteryText(battery);
+
         this._fans.text = fansText(fans);
     }
 
@@ -206,9 +240,7 @@ class SystemPage extends PolledPage {
             this._modeKeys = keys;
             this._modeSwitch?.destroy();
             this._modeSwitch = segmented(modes.slice(0, MODES_SHOWN), key => this._setMode(key));
-            this._modeSwitch.x_expand = true;
-            this._modeSwitch.x_align = Clutter.ActorAlign.END;
-            this._coolingRow.add_child(this._modeSwitch);
+            this._bottom.add_child(this._modeSwitch);
         }
         this._modeSwitch.visible = true;
         this._modeSwitch.select(uid);

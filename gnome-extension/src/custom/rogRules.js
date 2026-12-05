@@ -12,6 +12,14 @@ export function activeProfile(text) {
     return text?.match(/^Active profile:\s*(\S+)/m)?.[1] ?? null;
 }
 
+/** The profiles asusd switches to on AC and on battery ("AC profile Performance"), each null when not given. */
+export function profileDefaults(text) {
+    return {
+        ac: text?.match(/^AC profile\s+(\S+)/m)?.[1] ?? null,
+        battery: text?.match(/^Battery profile\s+(\S+)/m)?.[1] ?? null,
+    };
+}
+
 /** 80 from "Current battery charge limit: 80%" (asusctl battery info), or null. */
 export function chargeLimit(text) {
     const match = text?.match(/charge limit:\s*(\d+)%/);

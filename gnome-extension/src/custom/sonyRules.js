@@ -66,3 +66,29 @@ export function stepPreset(code, step) {
 export function presetName(equalizer) {
     return equalizer?.presetName || EQ_PRESETS.find(([code]) => code === equalizer?.preset)?.[1] || '—';
 }
+
+/** The file name of the headset's artwork in Sony Device Center's resources/devices, as the app picks it from the
+ * name, or null for a model it has no artwork for. */
+export function artworkName(name) {
+    const lower = (name ?? '').toLowerCase();
+    const generation = ['xm6', 'xm5', 'xm4'].find(each => lower.includes(each));
+    if (!generation)
+        return null;
+    return `${lower.includes('wf') ? 'wf' : 'wh'}-1000${generation}.png`;
+}
+
+/** How full the battery ring is (0..1): the headset's level, or the emptier earbud's; null when unknown. */
+export function batteryLevel(battery) {
+    const levels = [battery?.main ?? battery?.left, battery?.right].filter(level => typeof level === 'number');
+    return levels.length ? Math.min(...levels) / 100 : null;
+}
+
+/** The line under the headset's name: "Connected · 80%", or the connection state ("Reconnecting"). */
+export function statusText(state) {
+    if (state.connected) {
+        const battery = batteryText(state.battery);
+        return battery === '—' ? 'Connected' : `Connected · ${battery}`;
+    }
+    const how = {retrying: 'Reconnecting', connecting: 'Connecting', disconnected: 'Disconnected'}[state.connectionState];
+    return how ?? 'Not connected';
+}

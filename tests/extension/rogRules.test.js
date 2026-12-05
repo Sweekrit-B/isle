@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {
-    activeProfile, armouryValue, chargeLimit, gpuMode, keyboardBrightness,
+    activeProfile, armouryValue, profileDefaults, chargeLimit, gpuMode, keyboardBrightness,
 } from '../../gnome-extension/src/custom/rogRules.js';
 
 test('profile, charge limit and keyboard brightness come from asusctl output', () => {
@@ -36,4 +36,10 @@ test('GPU mode names', () => {
     assert.equal(gpuMode(1, 0), 'Hybrid');
     assert.equal(gpuMode(1, 1), 'Eco (iGPU only)');
     assert.equal(gpuMode(null, null), null);
+});
+
+test('the AC and battery profiles come from asusctl profile get', () => {
+    assert.deepEqual(profileDefaults('Active profile: Quiet\n\nAC profile Performance\nBattery profile Quiet\n'),
+        {ac: 'Performance', battery: 'Quiet'});
+    assert.deepEqual(profileDefaults(null), {ac: null, battery: null});
 });
