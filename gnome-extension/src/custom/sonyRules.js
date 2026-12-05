@@ -92,3 +92,31 @@ export function statusText(state) {
     const how = {retrying: 'Reconnecting', connecting: 'Connecting', disconnected: 'Disconnected'}[state.connectionState];
     return how ?? 'Not connected';
 }
+
+/** Each preset's symbol (icons/isle-custom-eq-<name>.svg), by sonyd's code. */
+const EQ_ICONS = new Map([[0x00, 'off'], [0x10, 'bright'], [0x11, 'excited'], [0x12, 'mellow'], [0x13, 'relaxed'],
+    [0x14, 'vocal'], [0x15, 'treble'], [0x16, 'bass'], [0x17, 'speech']]);
+
+/** The icon name of a preset; Manual and unknown codes get the sliders symbol. */
+export function presetIcon(code) {
+    return `isle-custom-eq-${EQ_ICONS.get(code) ?? 'manual'}`;
+}
+
+/** "8 of 9" for a preset the tab steps through, or "Custom" for Manual and unknown codes. */
+export function presetPosition(code) {
+    const at = EQ_PRESETS.findIndex(([each]) => each === code);
+    return at < 0 ? 'Custom' : `${at + 1} of ${EQ_PRESETS.length}`;
+}
+
+/**
+ * The equalizer's bands as levels from -1 to 1 for the sound curve: five bands of -10..10, or the ten raw 0..12
+ * values of a ten-band headset (WH-1000XM6). Empty when the snapshot has none.
+ */
+export function curveLevels(bands, tenBand) {
+    if (!Array.isArray(bands))
+        return [];
+    // shortcut: 6 is taken as flat on the raw ten-band scale, which sony-device-center has not verified (issue #10);
+    // the curve's shape is right either way, only its height could be offset.
+    const [mid, span] = tenBand ? [6, 6] : [0, 10];
+    return bands.map(value => Math.max(-1, Math.min(1, (value - mid) / span)));
+}

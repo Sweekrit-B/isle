@@ -1899,11 +1899,20 @@
 .isle-sony-dot { width: 7px; height: 7px; border-radius: 4px; background-color: rgba(255, 255, 255, 0.3); }
 .isle-sony-dot.connected { background-color: #4ade80; }
 .isle-sony-controls { spacing: 10px; }
-.isle-sony-level { min-width: 18px; }
+.isle-sony-modes { spacing: 6px; }
+.isle-sony-mode { height: 40px; border-radius: 14px; background-color: #1c1c1e; color: rgba(255, 255, 255, 0.65);
+    transition-duration: 200ms; }
+.isle-sony-mode:hover { background-color: #2c2c2e; }
+.isle-sony-mode:checked { background-color: #ffffff; color: #000000; }
+.isle-sony-mode-box { spacing: 7px; }
+.isle-sony-mode-name { font-size: 12px; font-weight: 600; }
+.isle-sony-ambient { min-height: 28px; }
 .isle-sony-ambient .isle-custom-caption { min-width: 40px; }
-.isle-sony-eq-caption { margin-top: 2px; }
-.isle-sony-eq-row { spacing: 6px; }
-.isle-sony-chip { padding: 5px 7px; border-radius: 99px; background-color: #1c1c1e; color: rgba(255, 255, 255, 0.7);
-    font-size: 11px; font-weight: 600; }
-.isle-sony-chip:hover { background-color: #2c2c2e; }
-.isle-sony-chip:checked { background-color: #ffffff; color: #000000; }
+.isle-sony-level { min-width: 18px; text-align: right; }
+.isle-sony-voice { width: 32px; height: 28px; border-radius: 14px; background-color: #1c1c1e; transition-duration: 200ms; }
+.isle-sony-voice:hover { background-color: #2c2c2e; }
+.isle-sony-voice:checked { background-color: #ffffff; }
+.isle-sony-eq { spacing: 8px; padding: 8px 10px; }
+.isle-sony-eq-middle { spacing: 4px; }
+.isle-sony-step { width: 28px; height: 28px; border-radius: 14px; color: rgba(255, 255, 255, 0.7); }
+.isle-sony-step:hover { background-color: rgba(255, 255, 255, 0.08); }

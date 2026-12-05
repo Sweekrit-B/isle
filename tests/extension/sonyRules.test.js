@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {
-    artworkName, batteryLevel, batteryText, connectionText, presetName, replyData, request, statusText, stepPreset,
+    artworkName, batteryLevel, batteryText, connectionText, curveLevels, presetIcon, presetName, presetPosition, replyData,
+    request, statusText, stepPreset,
 } from '../../gnome-extension/src/custom/sonyRules.js';
 
 test('requests carry version 1, a fresh id, and params only when given', () => {
@@ -59,4 +60,14 @@ test('the status line under the name', () => {
     assert.equal(statusText({connected: true, battery: null}), 'Connected');
     assert.equal(statusText({connected: false, connectionState: 'retrying'}), 'Reconnecting');
     assert.equal(statusText({connected: false}), 'Not connected');
+});
+
+test('preset symbols, positions and the sound curve', () => {
+    assert.equal(presetIcon(0x16), 'isle-custom-eq-bass');
+    assert.equal(presetIcon(0xa0), 'isle-custom-eq-manual');
+    assert.equal(presetPosition(0x16), '8 of 9');
+    assert.equal(presetPosition(0xa0), 'Custom');
+    assert.deepEqual(curveLevels([10, 5, 0, -5, -10], false), [1, 0.5, 0, -0.5, -1]);
+    assert.deepEqual(curveLevels([12, 6, 0], true), [1, 0, -1]);
+    assert.deepEqual(curveLevels(undefined, false), []);
 });

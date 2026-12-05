@@ -4,7 +4,8 @@
 // The Sony tab: headphone battery, noise cancelling / ambient sound with its level and voice focus, and the
 // equalizer preset, through sonyd's Unix socket (structured IPC, version 1). sonyd owns the Bluetooth connection, so
 // the tab and Sony Device Center share it; without sonyd the tab says so and changes nothing. Left, the headset's
-// artwork from Sony Device Center inside its battery ring; right, the controls.
+// artwork from Sony Device Center inside its battery ring; right, the noise modes as symbol tiles, the ambient level
+// with voice focus, and the equalizer preset as a card with its symbol and the shape of its sound.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -12,11 +13,13 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {Ring, icon, label} from '../widgets.js';
+import {px} from '../compat.js';
+import {Ring, icon, iconButton, label} from '../widgets.js';
 import {findApp, socketJson} from './io.js';
-import {PillSlider, PolledPage, box, caption, note, segmented, toggleSwitch} from './polledPage.js';
+import {PillSlider, PolledPage, box, caption, note} from './polledPage.js';
 import {
-    DEFAULT_AMBIENT, EQ_PRESETS, artworkName, batteryLevel, replyData, request, statusText,
+    DEFAULT_AMBIENT, artworkName, batteryLevel, curveLevels, presetIcon, presetName, presetPosition, replyData,
+    request, statusText, stepPreset,
 } from './sonyRules.js';
 
 const APP_ID = 'sony-device-center.desktop';
@@ -24,7 +27,9 @@ const SOCKET = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'sony-device-c
 /** sonyd answers a snapshot from its cache; a write waits for the headset's acknowledgement (up to 30 s queued). */
 const SNAPSHOT_TIMEOUT_S = 5;
 const AMBIENT_MAX = 20;
-const EQ_COLUMNS = 3;
+/** Noise modes: sonyd's key, the tile's label and its symbol (icons/isle-custom-<symbol>[-dark].svg). */
+const MODES = [['cancelling', 'Cancelling', 'anc'], ['ambient', 'Ambient', 'ambient'], ['off', 'Off', 'listen-off']];
+const CURVE_HEIGHT = 40;
 const RING_SIZE = 108;
 const ART_SIZE = 72;
 
@@ -58,10 +63,9 @@ class SonyPage extends PolledPage {
         this.add_child(side);
 
         const controls = box('isle-sony-controls', {vertical: true, x_expand: true});
-        this._noise = segmented([['cancelling', 'Noise cancelling'], ['ambient', 'Ambient'], ['off', 'Off']],
-            mode => this._setNoise(mode));
-        this._noise.x_align = Clutter.ActorAlign.START;
-        controls.add_child(this._noise);
+        const modes = box('isle-sony-modes');
+        this._modes = new Map(MODES.map(([key, text, symbol]) => [key, this._modeTile(modes, key, text, symbol)]));
+        controls.add_child(modes);
 
         this._ambientRow = box('isle-custom-row isle-sony-ambient');
         this._ambientRow.add_child(caption('Level', {y_align: Clutter.ActorAlign.CENTER}));
@@ -69,24 +73,35 @@ class SonyPage extends PolledPage {
         this._ambientRow.add_child(this._level);
         this._levelText = label('—', 'isle-custom-value isle-sony-level', {y_align: Clutter.ActorAlign.CENTER});
         this._ambientRow.add_child(this._levelText);
-        this._ambientRow.add_child(note('Voice focus', {y_align: Clutter.ActorAlign.CENTER}));
-        this._voice = toggleSwitch('Voice focus', on => this._setAmbient(this._ambientLevel, on));
+        this._voice = new St.Button({style_class: 'isle-sony-voice', can_focus: true, accessible_name: 'Voice focus',
+            y_align: Clutter.ActorAlign.CENTER});
+        this._voiceIcon = new St.Icon({gicon: icon('isle-custom-voice'), icon_size: 16});
+        this._voice.set_child(this._voiceIcon);
+        this._voice.connect('clicked', () => this._setAmbient(this._ambientLevel, !this._voice.checked));
         this._ambientRow.add_child(this._voice);
         controls.add_child(this._ambientRow);
 
-        controls.add_child(caption('Equalizer', {style_class: 'isle-custom-caption isle-sony-eq-caption'}));
-        this._presets = new Map();
-        for (let at = 0; at < EQ_PRESETS.length; at += EQ_COLUMNS) {
-            const line = box('isle-sony-eq-row');
-            for (const [code, name] of EQ_PRESETS.slice(at, at + EQ_COLUMNS)) {
-                const chip = new St.Button({style_class: 'isle-sony-chip', label: name, can_focus: true,
-                    x_expand: true});
-                chip.connect('clicked', () => this._setPreset(code));
-                this._presets.set(code, chip);
-                line.add_child(chip);
-            }
-            controls.add_child(line);
-        }
+        const eq = box('isle-custom-card isle-sony-eq');
+        this._eqBack = iconButton('isle-chevron-left-symbolic', 'isle-sony-step', () => this._stepPreset(-1),
+            {accessibleName: 'Previous preset', size: 14});
+        eq.add_child(this._eqBack);
+        const middle = box('isle-sony-eq-middle', {vertical: true, x_expand: true});
+        const head = box('isle-custom-row');
+        this._eqIcon = new St.Icon({gicon: icon(presetIcon(0)), icon_size: 14, y_align: Clutter.ActorAlign.CENTER});
+        head.add_child(this._eqIcon);
+        this._eqName = label('—', 'isle-custom-value isle-custom-strong', {y_align: Clutter.ActorAlign.CENTER});
+        head.add_child(this._eqName);
+        this._eqPosition = note('', {x_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.CENTER});
+        head.add_child(this._eqPosition);
+        middle.add_child(head);
+        this._curve = new SoundCurve();
+        middle.add_child(this._curve);
+        eq.add_child(middle);
+        this._eqNext = iconButton('isle-chevron-right-symbolic', 'isle-sony-step', () => this._stepPreset(1),
+            {accessibleName: 'Next preset', size: 14});
+        eq.add_child(this._eqNext);
+        controls.add_child(eq);
+
         this._error = note('', {visible: false});
         controls.add_child(this._error);
         this.add_child(controls);
@@ -109,6 +124,47 @@ class SonyPage extends PolledPage {
         this._show(data);
     }
 
+    /** A noise mode's tile: its symbol and label; the chosen one turns white and its symbol grows. */
+    _modeTile(parent, key, text, symbol) {
+        const button = new St.Button({style_class: 'isle-sony-mode', can_focus: true, x_expand: true,
+            accessible_name: text});
+        const content = box('isle-sony-mode-box', {x_align: Clutter.ActorAlign.CENTER});
+        const glyph = new St.Icon({gicon: icon(`isle-custom-${symbol}`), icon_size: 16,
+            y_align: Clutter.ActorAlign.CENTER});
+        content.add_child(glyph);
+        content.add_child(label(text, 'isle-sony-mode-name', {y_align: Clutter.ActorAlign.CENTER}));
+        button.set_child(content);
+        button.connect('clicked', () => this._setNoise(key));
+        parent.add_child(button);
+        return {button, glyph, symbol};
+    }
+
+    _selectMode(current) {
+        for (const [key, {button, glyph, symbol}] of this._modes) {
+            const on = key === current;
+            button.checked = on;
+            glyph.gicon = icon(`isle-custom-${symbol}${on ? '-dark' : ''}`);
+            glyph.icon_size = on ? 20 : 16;
+        }
+    }
+
+    _setVoice(on) {
+        this._voice.checked = on;
+        this._voiceIcon.gicon = icon(`isle-custom-voice${on ? '-dark' : ''}`);
+    }
+
+    /** The preset card: symbol, name, place in the list, and the curve of the bands when the snapshot has them. */
+    _showPreset(code, bands = null, tenBand = false) {
+        const equalizer = {preset: code, presetName: this._state?.equalizer?.preset === code
+            ? this._state.equalizer.presetName : ''};
+        this._eqIcon.gicon = icon(presetIcon(code));
+        this._eqIcon.visible = true;
+        this._eqName.text = presetName(equalizer);
+        this._eqPosition.text = presetPosition(code);
+        if (bands)
+            this._curve.levels = curveLevels(bands, tenBand);
+    }
+
     _show(state) {
         this._state = state;
         const connected = Boolean(state.connected);
@@ -124,14 +180,14 @@ class SonyPage extends PolledPage {
         const noise = state.noiseControl ?? {};
         if (noise.ambientLevel > 0)
             this._ambientLevel = noise.ambientLevel;
-        this._noise.select(connected ? noise.mode : null);
+        this._selectMode(connected ? noise.mode : null);
         this._level.value = (this._ambientLevel - 1) / (AMBIENT_MAX - 1);
         this._levelText.text = String(this._ambientLevel);
-        this._voice.on = Boolean(noise.focusOnVoice);
-        const eq = state.equalizer?.preset;
-        for (const [code, chip] of this._presets)
-            chip.checked = connected && code === eq;
-        this._enable(connected, state.capabilities ?? {}, noise.mode === 'ambient');
+        this._setVoice(Boolean(noise.focusOnVoice));
+        const caps = state.capabilities ?? {};
+        if (connected && caps.equalizer)
+            this._showPreset(state.equalizer?.preset, state.equalizer?.bands ?? [], Boolean(caps.tenBandEqualizer));
+        this._enable(connected, caps, noise.mode === 'ambient');
         // An error stays until the next change succeeds, as in the app.
         if (connected && !state.lastError)
             this._showError('');
@@ -152,17 +208,25 @@ class SonyPage extends PolledPage {
     }
 
     _enable(connected, caps = {}, ambient = false) {
-        this._noise.enabled = connected && Boolean(caps.anc || caps.ambient);
+        const noise = connected && Boolean(caps.anc || caps.ambient);
+        for (const {button} of this._modes.values()) {
+            button.reactive = noise;
+            button.opacity = noise ? 255 : 110;
+        }
         // The level and voice focus stay in place, live only in Ambient.
         const live = connected && ambient && Boolean(caps.ambient);
-        this._ambientRow.reactive = live;
         this._level.reactive = live;
         this._voice.reactive = live && Boolean(caps.focusOnVoice);
-        this._ambientRow.opacity = live ? 255 : 110;
+        this._ambientRow.opacity = live ? 255 : 80;
         const eq = connected && Boolean(caps.equalizer);
-        for (const chip of this._presets.values()) {
-            chip.reactive = eq;
-            chip.opacity = eq ? 255 : 110;
+        for (const button of [this._eqBack, this._eqNext])
+            button.reactive = eq;
+        this._eqBack.get_parent().opacity = eq ? 255 : 110;
+        if (!eq) {
+            this._eqIcon.visible = false;
+            this._eqName.text = connected ? 'No equalizer' : '—';
+            this._eqPosition.text = '';
+            this._curve.levels = [];
         }
     }
 
@@ -174,27 +238,29 @@ class SonyPage extends PolledPage {
     _setNoise(mode) {
         if (!this._state?.connected)
             return;
-        this._noise.select(mode);
+        this._selectMode(mode);
         if (mode === 'ambient')
             this._setAmbient(this._ambientLevel);
         else
             this._send('anc', {enabled: mode === 'cancelling'});
     }
 
-    _setAmbient(level, focusOnVoice = this._voice.on) {
+    _setAmbient(level, focusOnVoice = this._voice.checked) {
         if (!this._state?.connected)
             return;
         this._ambientLevel = level;
         this._levelText.text = String(level);
-        this._voice.on = focusOnVoice;
+        this._setVoice(focusOnVoice);
         this._send('ambient', {level, focusOnVoice});
     }
 
-    _setPreset(preset) {
+    /** Steps to the next or previous preset at once; the curve follows when the headset reports the new bands. */
+    _stepPreset(step) {
         if (!this._state?.connected)
             return;
-        for (const [code, chip] of this._presets)
-            chip.checked = code === preset;
+        const preset = stepPreset(this._state.equalizer?.preset, step);
+        this._state.equalizer = {...this._state.equalizer, preset};
+        this._showPreset(preset);
         this._send('eqPreset', {preset});
     }
 
@@ -208,5 +274,53 @@ class SonyPage extends PolledPage {
             if (data)
                 this._show(data);
         });
+    }
+});
+
+/** The shape of the equalizer's sound: its band levels (-1..1) joined left to right over a flat midline. */
+const SoundCurve = GObject.registerClass(
+class SoundCurve extends St.DrawingArea {
+    _init() {
+        super._init({style_class: 'isle-sony-curve', x_expand: true});
+        this._levels = [];
+        this.set_height(px(CURVE_HEIGHT));
+    }
+
+    set levels(levels) {
+        if (levels.join() === this._levels.join())
+            return;
+        this._levels = levels;
+        this.queue_repaint();
+    }
+
+    vfunc_repaint() {
+        const cr = this.get_context();
+        const [width, height] = this.get_surface_size();
+        const middle = height / 2;
+        cr.setLineWidth(px(1));
+        cr.setSourceRGBA(1, 1, 1, 0.15);
+        cr.moveTo(0, middle);
+        cr.lineTo(width, middle);
+        cr.stroke();
+        const levels = this._levels;
+        if (levels.length > 1) {
+            const inset = px(2);
+            const step = (width - 2 * inset) / (levels.length - 1);
+            const points = levels.map((level, i) => [inset + i * step, middle - level * (middle - inset)]);
+            cr.moveTo(points[0][0], height);
+            points.forEach(([x, y]) => cr.lineTo(x, y));
+            cr.lineTo(points.at(-1)[0], height);
+            cr.closePath();
+            cr.setSourceRGBA(1, 1, 1, 0.1);
+            cr.fill();
+            cr.moveTo(...points[0]);
+            points.slice(1).forEach(([x, y]) => cr.lineTo(x, y));
+            cr.setSourceRGBA(1, 1, 1, 1);
+            cr.setLineWidth(px(2));
+            cr.setLineJoin(1);
+            cr.setLineCap(1);
+            cr.stroke();
+        }
+        cr.$dispose();
     }
 });
