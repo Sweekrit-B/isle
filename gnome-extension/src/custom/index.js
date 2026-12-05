@@ -11,7 +11,7 @@ import {SonyPage} from './sonyPage.js';
 import {SystemPage} from './systemPage.js';
 
 export const CUSTOM_PAGES = [
-    {name: 'rog', icon: 'isle-bolt', label: 'ROG', make: (daemon, size) => new RogPage(daemon, size)},
+    {name: 'rog', icon: 'isle-rog', label: 'ROG', make: (daemon, size) => new RogPage(daemon, size)},
     {name: 'system', icon: 'isle-chip', label: 'System', make: (daemon, size) => new SystemPage(daemon, size)},
     {name: 'leds', icon: 'isle-bulb', label: 'LEDs', make: (daemon, size) => new LedsPage(daemon, size)},
     {name: 'sony', icon: 'isle-sony', label: 'Sony', make: (daemon, size) => new SonyPage(daemon, size)},
