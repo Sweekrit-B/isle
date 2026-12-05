@@ -3,8 +3,9 @@
 
 // The LEDs tab, one light at a time: power, color or white with warmth, brightness and the strip's effects for the
 // LED strip and the sunset lamp, through LED Controller's local server (127.0.0.1:8765). Each light takes one
-// Bluetooth connection, which the app holds, so the tab works only while the app runs and otherwise says so. The
-// keyboard is shown, not changed: every keyboard write replaces its whole saved lighting, which the app alone knows.
+// Bluetooth connection, which LED Controller holds, best as its background led-controller.service so no window
+// needs to be open; without it the tab says so. The keyboard is shown, not changed: every keyboard write replaces
+// its whole saved lighting, which the app alone knows.
 // The server reports only power, so the color, brightness and effect shown are the last ones sent from here.
 
 import Clutter from 'gi://Clutter';
@@ -206,7 +207,7 @@ class LedsPage extends PolledPage {
         this._main.visible = ready;
         this._message.visible = !ready;
         if (!this._status)
-            this._message.text = 'LED Controller is closed';
+            this._message.text = 'LED Controller is not running';
         else if (this._device === 'keyboard')
             this._message.text = `${state?.connected ? 'Keyboard connected' : state?.message || 'Keyboard not connected'}`
                 + ' · change its lighting in the app';
