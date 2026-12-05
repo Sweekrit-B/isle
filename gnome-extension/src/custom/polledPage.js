@@ -8,6 +8,7 @@
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
@@ -232,22 +233,31 @@ class PillSlider extends Slider {
     }
 });
 
-/** A line of recent values (0..1), newest at the right, drawn with Cairo. */
+/**
+ * A line of the values of the last `windowMs`, placed by when they were taken (newest at the right edge), drawn with
+ * Cairo. Values are 0..1, or any size with `autoscale`, which scales the line to the largest value shown.
+ */
 export const Sparkline = GObject.registerClass(
 class Sparkline extends St.DrawingArea {
-    _init({width, height, length = 30}) {
+    _init({width, height, windowMs = 60000, autoscale = false}) {
         super._init({style_class: 'isle-custom-sparkline', y_align: Clutter.ActorAlign.CENTER});
-        this._length = length;
+        this._windowMs = windowMs;
+        this._autoscale = autoscale;
+        /** [time in ms, value or null for a gap], oldest first. */
         this._values = [];
         this.set_size(px(width), px(height));
+        // Values added while hidden are drawn when the line is next shown.
+        this.connect('notify::mapped', () => this.mapped && this.queue_repaint());
     }
 
-    /** Adds a value (0..1, or null for a gap) and redraws. */
-    push(level) {
-        this._values.push(level === null ? null : Math.min(1, Math.max(0, level)));
-        if (this._values.length > this._length)
+    /** Adds a value taken now (null for a gap), drops the ones older than the window, and redraws when shown. */
+    push(value) {
+        const now = GLib.get_monotonic_time() / 1000;
+        this._values.push([now, value]);
+        while (this._values.length && this._values[0][0] < now - this._windowMs)
             this._values.shift();
-        this.queue_repaint();
+        if (this.mapped)
+            this.queue_repaint();
     }
 
     clear() {
@@ -258,21 +268,22 @@ class Sparkline extends St.DrawingArea {
     vfunc_repaint() {
         const cr = this.get_context();
         const [width, height] = this.get_surface_size();
-        const step = width / (this._length - 1);
-        // Newest at the right edge; a fresh history grows in from the right.
-        const start = this._length - this._values.length;
-        const points = this._values.map((level, i) => level === null ? null
-            : [(start + i) * step, height - 1 - level * (height - 2)]);
-        const known = points.filter(Boolean);
-        if (known.length > 1) {
-            cr.moveTo(known[0][0], height);
-            known.forEach(([x, y]) => cr.lineTo(x, y));
-            cr.lineTo(known.at(-1)[0], height);
+        const now = GLib.get_monotonic_time() / 1000;
+        const scale = this._autoscale
+            ? Math.max(1e-6, ...this._values.map(([, value]) => value ?? 0)) : 1;
+        const points = this._values.filter(([, value]) => value !== null).map(([time, value]) => [
+            width * (1 - (now - time) / this._windowMs),
+            height - 1 - Math.min(1, Math.max(0, value / scale)) * (height - 2),
+        ]);
+        if (points.length > 1) {
+            cr.moveTo(points[0][0], height);
+            points.forEach(([x, y]) => cr.lineTo(x, y));
+            cr.lineTo(points.at(-1)[0], height);
             cr.closePath();
             cr.setSourceRGBA(1, 1, 1, 0.08);
             cr.fill();
-            cr.moveTo(...known[0]);
-            known.slice(1).forEach(([x, y]) => cr.lineTo(x, y));
+            cr.moveTo(...points[0]);
+            points.slice(1).forEach(([x, y]) => cr.lineTo(x, y));
             cr.setSourceRGBA(1, 1, 1, 1);
             cr.setLineWidth(px(1.5));
             cr.setLineJoin(1);

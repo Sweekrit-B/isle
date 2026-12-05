@@ -3,10 +3,12 @@
 
 // The System tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, and the
 // CoolerControl mode, the one thing it changes. Each reading is drawn as a line over the last minute. It reads
-// /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it). It polls
-// only while the tab is on screen, and every read is asynchronous.
+// /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it). The
+// readings are taken every 2 s while the tab is on screen and every 5 s while it is not, so the lines already hold the
+// last minute when it opens; CoolerControl is asked only while the tab is shown. Every read is asynchronous.
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
@@ -23,8 +25,8 @@ import {
 const HWMON_MAX = 24;
 const DRM_MAX = 4;
 const POLL_MS = 2000;
-/** Samples per line: a minute at POLL_MS. */
-const HISTORY = 30;
+/** How often the readings are taken while the tab is not shown, to keep the last minute's lines. */
+const BACKGROUND_MS = 5000;
 const SPARK_WIDTH = 250;
 const SPARK_HEIGHT = 22;
 /** CoolerControl modes shown as buttons; more are switched in its app. */
@@ -46,8 +48,8 @@ class SystemPage extends PolledPage {
         this._lastCpu = null;
         this._token = undefined;
         this._modes = null;
-        /** The largest battery draw seen this showing, which scales the power line. */
-        this._peakWatts = 1;
+        this._backgroundCancellable = new Gio.Cancellable();
+        this.connect('destroy', () => this._backgroundCancellable.cancel());
 
         const top = box('isle-custom-row isle-system-top');
         top.add_child(caption('Last 60 seconds', {x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
@@ -68,6 +70,27 @@ class SystemPage extends PolledPage {
         this._bottom.add_child(this._coolingNote);
         this._modeSwitch = null;
         this.add_child(this._bottom);
+        this._scheduleBackground();
+    }
+
+    _scheduleBackground() {
+        // Kept: a page's other timeouts are dropped when it is hidden.
+        this.later('background', BACKGROUND_MS, () => this._background(), {keep: true});
+    }
+
+    /** A reading while the tab is hidden (the shown tab's poll takes them then), so the lines keep the last minute. */
+    async _background() {
+        if (!this.active) {
+            try {
+                const sample = await this._sample(this._backgroundCancellable);
+                if (!this._destroyed && !this.active)
+                    this._show(sample);
+            } catch (error) {
+                console.error(`Isle system tab: ${error}`);
+            }
+        }
+        if (!this._destroyed)
+            this._scheduleBackground();
     }
 
     onActivate() {
@@ -77,21 +100,12 @@ class SystemPage extends PolledPage {
         super.onActivate();
     }
 
-    onDeactivate() {
-        super.onDeactivate();
-        // The next showing starts fresh lines, and a fresh CPU sample rather than an average over the time away.
-        this._lastCpu = null;
-        this._peakWatts = 1;
-        for (const line of [this._cpu, this._gpu, this._ram, this._power])
-            line.spark.clear();
-    }
-
     /** A reading's row: its name, its line over the last minute, and its value now. */
     _line(name) {
         const line = box('isle-custom-row isle-system-line');
         const title = caption(name, {style_class: 'isle-custom-caption isle-system-name',
             y_align: Clutter.ActorAlign.CENTER});
-        const spark = new Sparkline({width: SPARK_WIDTH, height: SPARK_HEIGHT, length: HISTORY});
+        const spark = new Sparkline({width: SPARK_WIDTH, height: SPARK_HEIGHT, autoscale: name === 'Power'});
         const text = value('—', {y_align: Clutter.ActorAlign.CENTER});
         line.add_child(title);
         line.add_child(spark);
@@ -189,11 +203,8 @@ class SystemPage extends PolledPage {
         this._ram.spark.push(mem ? mem.used / mem.total : null);
         this._ram.value.text = mem ? memory(mem) : '—';
 
-        // The power line is scaled to the largest draw seen this showing.
-        const watts = typeof battery?.watts === 'number' ? Math.abs(battery.watts) : null;
-        if (watts !== null)
-            this._peakWatts = Math.max(this._peakWatts, watts);
-        this._power.spark.push(watts === null ? null : watts / this._peakWatts);
+        // Watts as they are: the power line scales itself to the largest draw of the minute.
+        this._power.spark.push(typeof battery?.watts === 'number' ? Math.abs(battery.watts) : null);
         this._power.value.text = batteryText(battery);
 
         this._fans.text = fansText(fans);
