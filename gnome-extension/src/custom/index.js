@@ -5,10 +5,16 @@
 // pages and puts them last in the tab order, and the open island takes their icons and names from CUSTOM_TABS.
 // Hide one with: gsettings set org.gnome.shell.extensions.isle hidden-pages "['system']" (plus any already hidden).
 
+import {LedsPage} from './ledsPage.js';
+import {RogPage} from './rogPage.js';
+import {SonyPage} from './sonyPage.js';
 import {SystemPage} from './systemPage.js';
 
 export const CUSTOM_PAGES = [
+    {name: 'rog', icon: 'isle-bolt', label: 'ROG', make: (daemon, size) => new RogPage(daemon, size)},
     {name: 'system', icon: 'isle-chip', label: 'System', make: (daemon, size) => new SystemPage(daemon, size)},
+    {name: 'leds', icon: 'isle-bulb', label: 'LEDs', make: (daemon, size) => new LedsPage(daemon, size)},
+    {name: 'sony', icon: 'isle-sony', label: 'Sony', make: (daemon, size) => new SonyPage(daemon, size)},
 ];
 
 export const CUSTOM_TABS = Object.fromEntries(CUSTOM_PAGES.map(({name, icon, label}) => [name, {icon, label}]));

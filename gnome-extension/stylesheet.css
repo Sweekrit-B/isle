@@ -1837,10 +1837,21 @@
 #isleIsland.isle-glass-dark .isle-cal-world-toggle:checked,
 #isleIsland.isle-glass-dark .isle-dnd-toggle:checked { box-shadow: none; }
 
-/* ── Fork: System tab (src/custom/systemPage.js) ───────── */
-.isle-system-bar { spacing: 10px; padding: 0 0 8px 0; }
-.isle-system-heading { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
-.isle-system-row { spacing: 12px; padding: 2px 0; }
-.isle-system-name { font-size: 12px; color: rgba(255, 255, 255, 0.6); min-width: 52px; }
-.isle-system-value { font-size: 12px; color: rgba(255, 255, 255, 0.92); font-feature-settings: "tnum"; }
-.isle-system-level { height: 6px; }
+/* ── Fork: custom tabs (src/custom/) ───────────────────── */
+.isle-custom-bar { spacing: 10px; padding: 0 0 4px 0; }
+.isle-custom-heading { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
+.isle-custom-status { font-size: 11px; color: rgba(255, 255, 255, 0.46); }
+.isle-custom-body { spacing: 0; }
+.isle-custom-row { spacing: 10px; min-height: 21px; }
+.isle-custom-name { font-size: 12px; color: rgba(255, 255, 255, 0.6); min-width: 76px; }
+.isle-custom-value { font-size: 12px; color: rgba(255, 255, 255, 0.92); font-feature-settings: "tnum"; }
+.isle-custom-note { font-size: 11px; color: rgba(255, 140, 120, 0.9); }
+.isle-custom-level { height: 6px; }
+.isle-custom-segmented .isle-segment { padding: 2px 9px; font-size: 11.5px; }
+.isle-custom-stepper { spacing: 4px; }
+.isle-custom-preset { min-width: 96px; text-align: center; }
+.isle-custom-step { padding: 2px; border-radius: 99px; }
+.isle-custom-step:hover { background-color: rgba(255, 255, 255, 0.1); }
+.isle-custom-swatches { spacing: 5px; }
+.isle-custom-swatch { width: 16px; height: 16px; border-radius: 8px; }
+.isle-custom-swatch:hover, .isle-custom-swatch:focus { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8); }

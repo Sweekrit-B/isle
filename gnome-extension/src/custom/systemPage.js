@@ -1,113 +1,83 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Sweekrit Bhatnagar
 
-// The System tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, read-only. It reads
+// The System tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, and the
+// CoolerControl mode, the one thing it changes. It reads
 // /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it). It polls
 // only while the tab is on screen, and every read is asynchronous.
 
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import St from 'gi://St';
 
-import {LevelBar, label, pillButton} from '../widgets.js';
-import {Page} from '../pages/page.js';
-import {findApp, readText, run} from './io.js';
+import {LevelBar} from '../widgets.js';
+import {http, readText, run} from './io.js';
+import {PolledPage, row, segmented, value} from './polledPage.js';
 import {
-    batteryText, batteryWatts, cpuShare, degrees, fansText, memory, parseCpuStat, parseMeminfo, parseNvidiaSmi,
-    percent, sysNumber,
+    activeModeUid, batteryText, batteryWatts, cpuShare, degrees, fansText, memory, parseCpuStat, parseMeminfo,
+    parseNvidiaSmi, percent, sysNumber,
 } from './systemRules.js';
 
-const POLL_MS = 2000;
-/** The full app the Open button starts. */
-const APP_ID = 'io.missioncenter.MissionCenter.desktop';
 /** How many hwmon and DRM entries to look through. */
 const HWMON_MAX = 24;
 const DRM_MAX = 4;
 const BAR_WIDTH = 220;
+/** CoolerControl modes shown as buttons; more are switched in its app. */
+const MODES_SHOWN = 4;
 
 const NVIDIA = '0x10de';
 const AMD = '0x1002';
 
+const COOLERCONTROL = 'http://127.0.0.1:11987';
+/** A CoolerControl access token with write access (Access Protection → Access Tokens), alone in this file, mode 0600. */
+export const TOKEN_PATH = GLib.build_filenamev([GLib.get_user_config_dir(), 'isle-custom', 'coolercontrol-token']);
+
 export const SystemPage = GObject.registerClass(
-class SystemPage extends Page {
-    _init(daemon, {height}) {
-        super._init(daemon, {
-            style_class: 'isle-page isle-system',
-            layout_manager: new Clutter.BoxLayout({orientation: Clutter.Orientation.VERTICAL}),
-            height,
-        });
-        this.name = 'system';
-        this._cancellable = null;
+class SystemPage extends PolledPage {
+    _init(daemon, size) {
+        super._init(daemon, size, {name: 'system', title: 'System', appId: 'io.missioncenter.MissionCenter.desktop',
+            pollMs: 2000});
         this._sources = null;
         this._lastCpu = null;
-
-        const bar = new St.BoxLayout({style_class: 'isle-system-bar'});
-        bar.add_child(label('System', 'isle-system-heading', {x_expand: true}));
-        this._open = pillButton('Open app', 'isle-pill-small', () => this._openApp());
-        bar.add_child(this._open);
-        this.add_child(bar);
+        this._token = undefined;
+        this._modes = null;
 
         this._cpu = this._meterRow('CPU');
         this._gpu = this._meterRow('GPU');
         this._ram = this._meterRow('RAM');
-        this._battery = this._textRow('Battery');
-        this._fans = this._textRow('Fans');
-
-        this.connect('destroy', () => this._cancellable?.cancel());
+        this._fans = value();
+        row(this.body, 'Fans', this._fans);
+        this._coolingNote = value();
+        this._modeSwitch = null;
+        this._coolingRow = row(this.body, 'Cooling', this._coolingNote);
     }
 
     onActivate() {
-        this._open.visible = findApp(APP_ID) !== null;
-        this._cancellable = new Gio.Cancellable();
-        this._poll(this._cancellable);
+        // The token and modes are read again each showing, so changes made while the tab was away are picked up.
+        this._token = undefined;
+        this._modes = null;
+        super.onActivate();
     }
 
     onDeactivate() {
-        this._cancellable?.cancel();
-        this._cancellable = null;
+        super.onDeactivate();
         // The next showing starts a fresh CPU sample rather than averaging over the time away.
         this._lastCpu = null;
     }
 
     _meterRow(name) {
-        const row = new St.BoxLayout({style_class: 'isle-system-row'});
-        const title = label(name, 'isle-system-name');
-        const meter = new LevelBar({width: BAR_WIDTH, styleClass: 'isle-system-level'});
-        const value = label('—', 'isle-system-value', {x_expand: true, x_align: Clutter.ActorAlign.END});
-        row.add_child(title);
-        row.add_child(meter);
-        row.add_child(value);
-        this.add_child(row);
-        return {title, meter, value};
+        const meter = new LevelBar({width: BAR_WIDTH, styleClass: 'isle-custom-level'});
+        const text = value();
+        const box = row(this.body, name, meter, text);
+        return {title: box.get_first_child(), meter, value: text};
     }
 
-    _textRow(name) {
-        const row = new St.BoxLayout({style_class: 'isle-system-row'});
-        row.add_child(label(name, 'isle-system-name'));
-        const value = label('—', 'isle-system-value', {x_expand: true, x_align: Clutter.ActorAlign.END});
-        row.add_child(value);
-        this.add_child(row);
-        return {value};
-    }
-
-    _openApp() {
-        findApp(APP_ID)?.activate();
-        this.emit('request-close');
-    }
-
-    async _poll(cancellable) {
-        let sample = null;
-        try {
-            sample = await this._sample(cancellable);
-        } catch (error) {
-            console.error(`Isle System tab: ${error}`);
-        }
-        if (this._destroyed || cancellable.is_cancelled() || !this.active)
+    async refresh(cancellable) {
+        const [sample, cooling] = await Promise.all([this._sample(cancellable), this._cooling(cancellable)]);
+        if (!this.alive(cancellable))
             return;
-        if (sample)
-            this._show(sample);
-        this.later('poll', POLL_MS, () => this._poll(cancellable));
+        this._show(sample);
+        this._showCooling(cooling);
     }
 
     /** Where the sensors are: found once, as hwmon numbers change between boots. */
@@ -190,7 +160,63 @@ class SystemPage extends Page {
 
         this._ram.meter.level = mem ? mem.used / mem.total : 0;
         this._ram.value.text = mem ? memory(mem) : '—';
-        this._battery.value.text = batteryText(battery);
-        this._fans.value.text = fansText(fans);
+        // Battery draw sits beside the heading, which leaves the rows room for cooling.
+        this.status = `Battery ${batteryText(battery)}`;
+        this._fans.text = fansText(fans);
+    }
+
+    /** CoolerControl's modes and the active one, or why they cannot be shown. */
+    async _cooling(cancellable) {
+        if (this._token === undefined)
+            this._token = (await readText(TOKEN_PATH, cancellable))?.trim() || null;
+        if (!this._token)
+            return {note: 'Add a CoolerControl token'};
+        const headers = {Authorization: `Bearer ${this._token}`};
+        if (!this._modes) {
+            const reply = await http('GET', `${COOLERCONTROL}/modes`, {headers}, cancellable);
+            if (!reply)
+                return {note: 'CoolerControl not running'};
+            if (reply.status === 401 || reply.status === 403)
+                return {note: 'Token rejected'};
+            try {
+                this._modes = (JSON.parse(reply.text).modes ?? []).map(({uid, name}) => [uid, name]);
+            } catch {
+                return {note: 'Unreadable reply'};
+            }
+        }
+        const active = await http('GET', `${COOLERCONTROL}/modes-active`, {headers}, cancellable);
+        let uid = null;
+        try {
+            uid = active?.status === 200 ? activeModeUid(JSON.parse(active.text)) : null;
+        } catch {}
+        return {modes: this._modes, uid};
+    }
+
+    _showCooling({note, modes, uid}) {
+        const shown = !note && modes?.length > 0;
+        this._coolingNote.visible = !shown;
+        this._coolingNote.text = note ?? 'No modes in CoolerControl';
+        if (!shown) {
+            if (this._modeSwitch)
+                this._modeSwitch.visible = false;
+            return;
+        }
+        const keys = modes.map(([key]) => key).join();
+        if (keys !== this._modeKeys) {
+            this._modeKeys = keys;
+            this._modeSwitch?.destroy();
+            this._modeSwitch = segmented(modes.slice(0, MODES_SHOWN), key => this._setMode(key));
+            this._modeSwitch.x_expand = true;
+            this._modeSwitch.x_align = Clutter.ActorAlign.END;
+            this._coolingRow.add_child(this._modeSwitch);
+        }
+        this._modeSwitch.visible = true;
+        this._modeSwitch.select(uid);
+    }
+
+    _setMode(uid) {
+        this._modeSwitch.select(uid);
+        this.act(cancellable => http('POST', `${COOLERCONTROL}/modes-active/${encodeURIComponent(uid)}`,
+            {headers: {Authorization: `Bearer ${this._token}`}}, cancellable));
     }
 });

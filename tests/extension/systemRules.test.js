@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 import {
-    batteryText, batteryWatts, cpuShare, fansText, memory, parseCpuStat, parseMeminfo, parseNvidiaSmi, percent,
+    activeModeUid, batteryText, batteryWatts, cpuShare, fansText, memory, parseCpuStat, parseMeminfo, parseNvidiaSmi, percent,
     sysNumber,
 } from '../../gnome-extension/src/custom/systemRules.js';
 
@@ -56,4 +56,11 @@ test('formatting shows a dash when a value is unknown', () => {
     assert.equal(fansText([{label: 'cpu_fan', rpm: 2400}, {label: 'mid_fan', rpm: 0}, {label: 'gpu_fan', rpm: null}]),
         'CPU 2400 · Mid 0 rpm');
     assert.equal(fansText([]), '—');
+});
+
+test('the active CoolerControl mode is read from its known field names', () => {
+    assert.equal(activeModeUid({current_mode_uid: 'a1', previous_mode_uid: 'b2'}), 'a1');
+    assert.equal(activeModeUid({currentModeUid: 'c3'}), 'c3');
+    assert.equal(activeModeUid({current_mode_uid: null}), null);
+    assert.equal(activeModeUid(null), null);
 });

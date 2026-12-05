@@ -121,6 +121,12 @@ export function fansText(fans) {
     return `${known.map(fan => `${name(fan.label)} ${Math.round(fan.rpm)}`).join(' · ')} rpm`;
 }
 
+/** The active mode's uid from CoolerControl's GET /modes-active, whichever name this version gives it, or null. */
+export function activeModeUid(reply) {
+    const uid = reply?.current_mode_uid ?? reply?.currentModeUid ?? reply?.mode_uid ?? reply?.uid ?? null;
+    return typeof uid === 'string' && uid ? uid : null;
+}
+
 function clamp01(value) {
     return Math.min(1, Math.max(0, value));
 }
