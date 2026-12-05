@@ -42,6 +42,7 @@ import {AppsPage} from './pages/apps.js';
 import {CallPage} from './pages/call.js';
 import {CalendarPage} from './pages/calendar.js';
 import {DevicesPage} from './pages/devices.js';
+import {CUSTOM_PAGES} from './custom/index.js';
 import {MediaPage} from './pages/media.js';
 import {NotificationsPage} from './pages/notifications.js';
 import {ShelfPage} from './pages/shelf.js';
@@ -447,6 +448,7 @@ export class Controller {
             () => new AppsPage(this._daemon, this._appUsage, size),
             () => new DevicesPage(this._daemon, size),
             () => new UsagePage(this._daemon, size),
+            ...CUSTOM_PAGES.map(({make}) => () => make(this._daemon, size)),
         ];
     }
 
@@ -1252,7 +1254,7 @@ export class Controller {
 
     /** The tabs' order (Settings → Island → Pages): the call's first, then as set, else Isle's own order. */
     _tabOrder() {
-        return ['call', ...pageOrder(this._settings.get_strv('page-order'))];
+        return ['call', ...pageOrder(this._settings.get_strv('page-order')), ...CUSTOM_PAGES.map(({name}) => name)];
     }
 
     /** The pages left out in Settings lose their tabs; the Calendar page's world clocks as Settings say. */

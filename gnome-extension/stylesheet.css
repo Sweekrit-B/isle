@@ -1836,3 +1836,11 @@
 #isleIsland.isle-glass-dark .isle-call-control:checked,
 #isleIsland.isle-glass-dark .isle-cal-world-toggle:checked,
 #isleIsland.isle-glass-dark .isle-dnd-toggle:checked { box-shadow: none; }
+
+/* ── Fork: System tab (src/custom/systemPage.js) ───────── */
+.isle-system-bar { spacing: 10px; padding: 0 0 8px 0; }
+.isle-system-heading { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
+.isle-system-row { spacing: 12px; padding: 2px 0; }
+.isle-system-name { font-size: 12px; color: rgba(255, 255, 255, 0.6); min-width: 52px; }
+.isle-system-value { font-size: 12px; color: rgba(255, 255, 255, 0.92); font-feature-settings: "tnum"; }
+.isle-system-level { height: 6px; }
