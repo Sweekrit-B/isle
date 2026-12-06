@@ -32,6 +32,7 @@ appear in the same place instead of in the middle of the screen.
 
 ## Contents
 
+- [This fork: system tabs](#this-fork-system-tabs)
 - [Preview](#preview)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -49,6 +50,77 @@ appear in the same place instead of in the middle of the screen.
 - [Contributing](#contributing)
 - [Support](#support)
 - [License](#license)
+
+## This fork: system tabs
+
+> [!NOTE]
+> This is a personal fork of [zickrian/isle](https://github.com/zickrian/isle) (branch `system-tabs`). It adds
+> four tabs that control the computer and its devices from the island. Everything below this section describes
+> upstream Isle.
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/images/fork-rog.webp" alt="The ROG tab: the three performance profiles with the ones asusd uses on AC and on battery, keyboard brightness and charge limit switches, and the GPU mode" width="100%"><br><sub>ROG</sub></td>
+<td width="50%" align="center"><img src="docs/images/fork-system.webp" alt="The System tab: a line over the last minute for CPU, GPU, RAM and battery power, with fan speeds below" width="100%"><br><sub>System</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/fork-leds.webp" alt="The LEDs tab with the strip on warm white: a glowing power button, Warm, Neutral and Cool, a warmth slider, brightness and effects" width="100%"><br><sub>LEDs (white)</sub></td>
+<td width="50%" align="center"><img src="docs/images/fork-leds-color.webp" alt="The LEDs tab with the strip on blue: eight preset colours and a hue slider" width="100%"><br><sub>LEDs (colour)</sub></td>
+</tr>
+<tr>
+<td width="50%" align="center"><img src="docs/images/fork-sony.webp" alt="The Sony tab: the battery ring, noise mode tiles, ambient level with voice focus, and the equalizer preset with its sound curve" width="100%"><br><sub>Sony</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+| Tab | What it shows and changes | Through |
+|---|---|---|
+| **ROG** | Performance profile (tagged with the ones asusd picks on AC and on battery), keyboard brightness, battery charge limit; the GPU mode, shown only, since changing it needs a reboot | `asusctl` (asusd makes the privileged change) |
+| **System** | CPU, GPU, RAM and battery power as lines over the last minute with their values now, fan speeds, and the CoolerControl mode | `/proc`, `/sys`, `nvidia-smi` only while the dGPU is already awake, and CoolerControl's local API |
+| **LEDs** | One light at a time: power, colour (presets and hue) or white (warm, neutral, cool and a warmth slider), brightness, and the strip's effects; the keyboard's status | [LED Controller](https://github.com/Sweekrit-B/led-controller)'s local server on `127.0.0.1:8765` |
+| **Sony** | Battery in a ring around the headset's artwork, noise cancelling / ambient / off, ambient level and voice focus, and the equalizer preset with a curve of its bands | [Sony Device Center](https://github.com/Sweekrit-B/sony-device-center)'s `sonyd`, over its Unix socket |
+
+Each tab has an **Open app** button for the full application, and says so plainly when its tool is not running
+instead of failing. Nothing runs as root: privileged changes go through each tool's own daemon. Every read is
+asynchronous, so a slow tool never stalls GNOME Shell. A tab polls only while it is on screen, except the System
+tab, which keeps sampling every 5 s while hidden (2 s while shown) so its lines already hold the last minute when
+the island opens.
+
+### Setting it up
+
+1. Install upstream Isle as below, then put this branch's extension over it:
+
+   ```sh
+   git clone -b system-tabs https://github.com/Sweekrit-B/isle.git && cd isle
+   D=~/.local/share/gnome-shell/extensions/isle@zickrian.github.io
+   rsync -a --delete --exclude schemas/gschemas.compiled gnome-extension/ "$D"/
+   glib-compile-schemas "$D/schemas"
+   ```
+
+2. Use the Large page size, which the tabs are designed for, and hide the pages you do not use:
+
+   ```sh
+   S="--schemadir $HOME/.local/share/gnome-shell/extensions/isle@zickrian.github.io/schemas"
+   gsettings $S set org.gnome.shell.extensions.isle open-size large
+   gsettings $S set org.gnome.shell.extensions.isle hidden-pages "['focus', 'reminders']"
+   ```
+
+3. Set up what each tab talks to (each is optional; a tab without its tool says what is missing):
+   - **ROG:** [asusctl](https://gitlab.com/asus-linux/asusctl) with `asusd` running.
+   - **System, cooling modes:** CoolerControl, and an access token with write access (Access Protection → Access
+     Tokens) alone in `~/.config/isle-custom/coolercontrol-token`, mode `0600`.
+   - **LEDs:** LED Controller running as its background service (`led-controller.service`, see its README), so the
+     lights stay connected without its window.
+   - **Sony:** `sonyd` running as a user service, so the tab and the Sony Device Center app share one headset
+     connection. The headset's artwork is read from Sony Device Center's own `resources/devices`, not shipped here.
+
+4. Log out and back in.
+
+The fork's code lives in `gnome-extension/src/custom/` (one page and one rules file per tab, plus the shared
+`polledPage.js` and `io.js`), its icons are `gnome-extension/icons/isle-custom-*.svg`, and its styles are the
+block at the end of `stylesheet.css`. Upstream files change only where the tabs are registered: `controller.js`
+and `expanded.js`. The rules files have tests in `tests/extension/`:
+`node --experimental-default-type=module --test tests/extension/*.test.js`.
 
 ## Preview
 
