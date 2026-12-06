@@ -30,6 +30,10 @@ const AMBIENT_MAX = 20;
 /** Noise modes: sonyd's key, the tile's label and its symbol (icons/isle-custom-<symbol>[-dark].svg). */
 const MODES = [['cancelling', 'Cancelling', 'anc'], ['ambient', 'Ambient', 'ambient'], ['off', 'Off', 'listen-off']];
 const CURVE_HEIGHT = 40;
+/** How long stepping through presets must pause before the last one is sent: one write, not one per click. */
+const EQ_SETTLE_MS = 350;
+/** Manual: the bands are the user's own, so its curve is never remembered. */
+const MANUAL = 0xa0;
 const RING_SIZE = 108;
 const ART_SIZE = 72;
 
@@ -42,6 +46,14 @@ class SonyPage extends PolledPage {
         this._artName = undefined;
         /** The last ambient level above zero: ANC and Off report 0, which would be a wrong level to restore. */
         this._ambientLevel = DEFAULT_AMBIENT;
+        /** Each preset's bands as the headset last reported them, so stepping draws its curve at once. */
+        this._presetBands = new Map();
+        /** The preset picked here that the headset has not confirmed yet; it is shown over older states. */
+        this._eqWanted = null;
+        this._eqSending = false;
+        // Not the page's: a picked preset is still sent when the island closes right after the click.
+        this._eqCancellable = new Gio.Cancellable();
+        this.connect('destroy', () => this._eqCancellable.cancel());
 
         const side = box('isle-sony-side', {vertical: true});
         this._art = new St.Icon({gicon: icon('isle-sony'), icon_size: ART_SIZE});
@@ -161,8 +173,9 @@ class SonyPage extends PolledPage {
         this._eqIcon.visible = true;
         this._eqName.text = presetName(equalizer);
         this._eqPosition.text = presetPosition(code);
-        if (bands)
-            this._curve.levels = curveLevels(bands, tenBand);
+        const known = bands ?? this._presetBands.get(code);
+        if (known)
+            this._curve.levels = curveLevels(known.bands ?? known, known.tenBand ?? tenBand);
     }
 
     _show(state) {
@@ -185,8 +198,19 @@ class SonyPage extends PolledPage {
         this._levelText.text = String(this._ambientLevel);
         this._setVoice(Boolean(noise.focusOnVoice));
         const caps = state.capabilities ?? {};
-        if (connected && caps.equalizer)
-            this._showPreset(state.equalizer?.preset, state.equalizer?.bands ?? [], Boolean(caps.tenBandEqualizer));
+        if (connected && caps.equalizer) {
+            const {preset, bands} = state.equalizer ?? {};
+            const tenBand = Boolean(caps.tenBandEqualizer);
+            if (Array.isArray(bands) && preset !== MANUAL)
+                this._presetBands.set(preset, {bands, tenBand});
+            // A picked preset stays shown until the headset reports it, so slower replies never step it back.
+            if (this._eqWanted !== null && preset === this._eqWanted && !this._eqSending)
+                this._eqWanted = null;
+            if (this._eqWanted === null)
+                this._showPreset(preset, bands ?? [], tenBand);
+            else
+                this._showPreset(this._eqWanted);
+        }
         this._enable(connected, caps, noise.mode === 'ambient');
         // An error stays until the next change succeeds, as in the app.
         if (connected && !state.lastError)
@@ -254,14 +278,38 @@ class SonyPage extends PolledPage {
         this._send('ambient', {level, focusOnVoice});
     }
 
-    /** Steps to the next or previous preset at once; the curve follows when the headset reports the new bands. */
+    /** Steps to the next or previous preset at once, with its remembered curve; the headset is told once the
+     * clicking pauses, so fast stepping sends one write. */
     _stepPreset(step) {
         if (!this._state?.connected)
             return;
-        const preset = stepPreset(this._state.equalizer?.preset, step);
-        this._state.equalizer = {...this._state.equalizer, preset};
-        this._showPreset(preset);
-        this._send('eqPreset', {preset});
+        this._eqWanted = stepPreset(this._eqWanted ?? this._state.equalizer?.preset, step);
+        this._showPreset(this._eqWanted);
+        this.later('eq', EQ_SETTLE_MS, () => this._sendPreset(), {keep: true});
+    }
+
+    /** Sends the picked preset, one write at a time; a newer pick made meanwhile is sent after it. */
+    async _sendPreset() {
+        if (this._eqSending || this._eqWanted === null)
+            return;
+        this._eqSending = true;
+        const preset = this._eqWanted;
+        const reply = await socketJson(SOCKET, request('eqPreset', {preset}), this._eqCancellable);
+        this._eqSending = false;
+        if (this._destroyed)
+            return;
+        const {data, error} = replyData(reply);
+        if (this._eqWanted !== preset) {
+            this._sendPreset();
+            return;
+        }
+        // Answered: from now on the headset's own state is shown, whether or not it took the preset.
+        this._eqWanted = null;
+        if (this.active) {
+            this._showError(error ? `Not changed: ${error}` : '');
+            if (data)
+                this._show(data);
+        }
     }
 
     /** A write: the reply is the state after the headset acknowledged it, or an error shown under the presets. */
