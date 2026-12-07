@@ -6,7 +6,8 @@
 // Bluetooth connection, which LED Controller holds, best as its background led-controller.service so no window
 // needs to be open; without it the tab says so. The keyboard is shown, not changed: every keyboard write replaces
 // its whole saved lighting, which the app alone knows.
-// The server reports only power, so the color, brightness and effect shown are the last ones sent from here.
+// The server reports only power and sound sync, so the color, brightness and effect shown are the last ones sent from
+// here. Sound makes the light follow this computer's sound; its colors and Spotify are set up in the app.
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -20,6 +21,7 @@ import {EFFECTS, PRESETS, WHITES, rgb, warmthColor, warmthName, warmthOf} from '
 const SERVER = 'http://127.0.0.1:8765';
 const DEVICES = [['strip', 'Strip'], ['lamp', 'Lamp'], ['keyboard', 'Keyboard']];
 const [, WARM_HUE, WARM_WHITE] = WHITES[0];
+const SOUND = ['SOUND', 'Sound'];
 
 export const LedsPage = GObject.registerClass(
 class LedsPage extends PolledPage {
@@ -93,8 +95,13 @@ class LedsPage extends PolledPage {
         this._effectRow = box('isle-custom-row');
         this._effectRow.add_child(caption('Effects', {style_class: 'isle-custom-caption isle-leds-label',
             y_align: Clutter.ActorAlign.CENTER}));
-        this._effects = segmented(EFFECTS, effect => this._setEffect(effect));
-        this._effectRow.add_child(this._effects);
+        // The lamp has no effects, only sound sync.
+        this._effects = {
+            strip: segmented([...EFFECTS, SOUND], effect => this._setEffect(effect)),
+            lamp: segmented([EFFECTS[0], SOUND], effect => this._setEffect(effect)),
+        };
+        for (const effects of Object.values(this._effects))
+            this._effectRow.add_child(effects);
         controls.add_child(this._effectRow);
         this._main.add_child(controls);
         this.add_child(this._main);
@@ -147,6 +154,14 @@ class LedsPage extends PolledPage {
     }
 
     _setEffect(effect) {
+        if (effect === 'SOUND') {
+            // LED Controller switches the light on once; its colors then come from the sound.
+            this._send('sync', true, () => {
+                this._status[this._device].sync = true;
+                this._setOn(true);
+            });
+            return;
+        }
         if (effect === 'STEADY') {
             this._setColor(this._look());
             return;
@@ -189,8 +204,11 @@ class LedsPage extends PolledPage {
         }
         this._brightness.slider.value = look.brightness / 100;
         this._brightness.value.text = `${look.brightness}%`;
-        this._effectRow.visible = this._device === 'strip';
-        this._effects.select(look.effect);
+        const sync = Boolean(this._status?.[this._device]?.sync);
+        for (const [device, effects] of Object.entries(this._effects)) {
+            effects.visible = device === this._device;
+            effects.select(sync ? 'SOUND' : look.effect);
+        }
 
         // The power button glows in the light's color while it is on.
         const on = this._on();
@@ -253,6 +271,10 @@ class LedsPage extends PolledPage {
     /** Shows the change at once (`shown`), then sends it; the app queues it and the next read shows the result. */
     _send(name, value, shown) {
         const device = this._device;
+        const state = this._status?.[device];
+        // A color, effect or the power button ends sound sync, as LED Controller does.
+        if (state && ['color', 'effect', 'power'].includes(name))
+            state.sync = false;
         shown();
         this.act(cancellable => http('POST', `${SERVER}/command`, {body: JSON.stringify({device, name, value})},
             cancellable));
