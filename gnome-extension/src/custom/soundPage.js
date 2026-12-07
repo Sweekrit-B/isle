@@ -65,7 +65,7 @@ class SoundPage extends PolledPage {
         this._mic = toggleSwitch('Use the microphone', on => this._setSettings({mic: on}));
         followRow.add_child(this._mic);
         followRow.add_child(note('Microphone', {y_align: Clutter.ActorAlign.CENTER}));
-        // Measures the speaker's delay with the microphone while music plays through it, and sets Delay.
+        // Plays clicks through the speaker and measures when the microphone hears them, to set Delay.
         this._calibrate = pillButton('Calibrate', 'isle-pill-small', () => this._startCalibration());
         followRow.add_child(this._calibrate);
 
@@ -129,7 +129,7 @@ class SoundPage extends PolledPage {
     }
 
     _startCalibration() {
-        this._status.music.calibration = {state: 'listening', message: 'Listening for 10 s. Keep the music playing.'};
+        this._status.music.calibration = {state: 'listening', message: 'Playing clicks through the speaker for about 15 s.'};
         this._show();
         this._post('/calibrate', {});
     }
