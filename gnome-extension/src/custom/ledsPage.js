@@ -12,7 +12,7 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {icon} from '../widgets.js';
+import {icon, pillButton} from '../widgets.js';
 import {http} from './io.js';
 import {PillSlider, PolledPage, box, caption, note, segmented, value} from './polledPage.js';
 import {EFFECTS, PRESETS, WHITES, rgb, warmthColor, warmthName, warmthOf} from './ledRules.js';
@@ -38,6 +38,9 @@ class LedsPage extends PolledPage {
         this._devices = segmented(DEVICES, device => this._pick(device));
         top.add_child(this._devices);
         top.add_child(new St.Widget({x_expand: true}));
+        // Disconnect hands the shown light to its phone app or another computer; Connect takes it back.
+        this._link = pillButton('Disconnect', 'isle-pill-small isle-leds-link', () => this._toggleConnection());
+        top.add_child(this._link);
         top.add_child(this.openButton());
         this.add_child(top);
 
@@ -199,11 +202,30 @@ class LedsPage extends PolledPage {
         this._powerIcon.gicon = icon(on ? 'isle-custom-power-dark' : 'isle-custom-power');
     }
 
+    /** Lets go of the shown light so other apps can connect, or takes it back. */
+    _toggleConnection() {
+        const state = this._status?.[this._device];
+        if (!state)
+            return;
+        const keep = Boolean(state.released);
+        // Shown at once; LED Controller takes a few seconds to let go of the light or find it again.
+        state.released = !keep;
+        state.connected = false;
+        state.message = `${keep ? 'Connecting to' : 'Disconnecting'} the ${this._device}`;
+        this._showDevice();
+        this.act(cancellable => http('POST', `${SERVER}/command`, {
+            body: JSON.stringify({device: this._device, name: 'connection', value: keep}),
+        }, cancellable));
+    }
+
     /** Shows the controls, or why the shown light cannot be changed here. */
     _showDevice() {
         this._devices.select(this._device);
         const state = this._status?.[this._device];
         const ready = this._device !== 'keyboard' && Boolean(state?.connected);
+        // Only a LED Controller that knows how to let go reports `released`.
+        this._link.visible = this._device !== 'keyboard' && typeof state?.released === 'boolean';
+        this._link.label = state?.released ? 'Connect' : 'Disconnect';
         this._main.visible = ready;
         this._message.visible = !ready;
         if (!this._status)
