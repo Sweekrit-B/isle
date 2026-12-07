@@ -55,7 +55,7 @@ appear in the same place instead of in the middle of the screen.
 
 > [!NOTE]
 > This is a personal fork of [zickrian/isle](https://github.com/zickrian/isle) (branch `system-tabs`). It adds
-> four tabs that control the computer and its devices from the island. Everything below this section describes
+> five tabs that control the computer and its devices from the island. Everything below this section describes
 > upstream Isle.
 
 <table>
@@ -69,7 +69,7 @@ appear in the same place instead of in the middle of the screen.
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/fork-sony.webp" alt="The Sony tab: the battery ring, noise mode tiles, ambient level with voice focus, and the equalizer preset with its sound curve" width="100%"><br><sub>Sony</sub></td>
-<td width="50%"></td>
+<td width="50%" align="center"><img src="docs/images/fork-sound.webp" alt="The Sound tab: the volume slider with mute, and the sound outputs as buttons in two columns, the current one checked" width="100%"><br><sub>Sound</sub></td>
 </tr>
 </table>
 
@@ -79,9 +79,10 @@ appear in the same place instead of in the middle of the screen.
 | **System** | CPU, GPU, RAM and battery power as lines over the last minute with their values now, fan speeds, and the CoolerControl mode | `/proc`, `/sys`, `nvidia-smi` only while the dGPU is already awake, and CoolerControl's local API |
 | **LEDs** | One light at a time: power, colour (presets and hue) or white (warm, neutral, cool and a warmth slider), brightness, the strip's effects (the lamp has Steady only), Sound (the light follows the shape of this computer's music: build-ups, drops and breakdowns), and Disconnect to hand a light to another app; the keyboard's status, shown only | [LED Controller](https://github.com/Sweekrit-B/led-controller)'s local server on `127.0.0.1:8765` |
 | **Sony** | Battery in a ring around the headset's artwork, noise cancelling / ambient / off, ambient level and voice focus, and the equalizer preset with a curve of its bands | [Sony Device Center](https://github.com/Sweekrit-B/sony-device-center)'s `sonyd`, over its Unix socket |
+| **Sound** | Volume and mute, and every sound output (speakers, HDMI, Bluetooth headphones, AirPlay speakers) as a button that makes it the default; **Open app** opens Settings → Sound | GNOME's own mixer, the one Quick Settings uses, so both always agree |
 
 Each tab has an **Open app** button for the full application, and says so plainly when its tool is not running
-instead of failing. Nothing runs as root: privileged changes go through each tool's own daemon. Every read is
+instead of failing. The Sound tab needs no tool: it follows GNOME's mixer as it changes instead of polling. Nothing runs as root: privileged changes go through each tool's own daemon. Every read is
 asynchronous, so a slow tool never stalls GNOME Shell. A tab polls only while it is on screen, except the System
 tab, which keeps sampling every 5 s while hidden (2 s while shown) so its lines already hold the last minute when
 the island opens.
@@ -119,8 +120,9 @@ the island opens.
 
 The fork's code lives in `gnome-extension/src/custom/` (one page and one rules file per tab, plus the shared
 `polledPage.js` and `io.js`), its icons are `gnome-extension/icons/isle-custom-*.svg`, and its styles are the
-block at the end of `stylesheet.css`. Upstream files change only where the tabs are registered: `controller.js`
-and `expanded.js`. The rules files have tests in `tests/extension/`:
+block at the end of `stylesheet.css`. Upstream files change only where the tabs are registered (`controller.js`,
+which also hands the pages its shared sound outputs, and `expanded.js`) and in `audio.js`, whose output list now
+leaves out ports with nothing plugged in, as GNOME's menu does. The rules files have tests in `tests/extension/`:
 `node --experimental-default-type=module --test tests/extension/*.test.js`.
 
 ## Preview

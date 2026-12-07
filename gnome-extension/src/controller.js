@@ -448,7 +448,7 @@ export class Controller {
             () => new AppsPage(this._daemon, this._appUsage, size),
             () => new DevicesPage(this._daemon, size),
             () => new UsagePage(this._daemon, size),
-            ...CUSTOM_PAGES.map(({make}) => () => make(this._daemon, size)),
+            ...CUSTOM_PAGES.map(({make}) => () => make(this._daemon, size, this._audio)),
         ];
     }
 

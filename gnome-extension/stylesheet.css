@@ -1916,3 +1916,10 @@
 .isle-sony-eq-middle { spacing: 4px; }
 .isle-sony-step { width: 28px; height: 28px; border-radius: 14px; color: rgba(255, 255, 255, 0.7); }
 .isle-sony-step:hover { background-color: rgba(255, 255, 255, 0.08); }
+
+/* Sound tab: the volume over a grid of outputs, which reuse the media page's output rows. */
+.isle-sound .isle-output-button { padding: 5px 10px; }
+.isle-sound .isle-output-row { spacing: 10px; }
+.isle-sound .isle-output-button { background-color: rgba(255, 255, 255, 0.05); }
+.isle-sound .isle-output-button:hover { background-color: rgba(255, 255, 255, 0.1); }
+.isle-sound .isle-output-button.active { background-color: rgba(255, 255, 255, 0.16); }

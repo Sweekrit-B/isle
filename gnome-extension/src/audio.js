@@ -94,6 +94,9 @@ export class AudioOutputs extends Signals.EventEmitter {
     get outputs() {
         const activeId = this._activeId();
         return [...this._devices.entries()]
+            // The start-up lookup also finds ports with nothing plugged in (other HDMI ports, an empty headphone
+            // jack), which GNOME's own menu leaves out.
+            .filter(([, device]) => device.port_available)
             .map(([id, device]) => ({
                 id,
                 name: device.get_description(),
