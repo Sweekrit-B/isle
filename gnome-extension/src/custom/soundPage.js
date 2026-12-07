@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Sweekrit Bhatnagar
 
 // The Sound tab: which Spotify Connect device plays (a Sonos speaker, this computer, a phone), and how the LED strip
-// and lamp follow sound. Both go through LED Controller's local server (127.0.0.1:8765), which holds the Spotify
-// sign-in and the lights; without it the tab says so. Spotify is set up once in LED Controller's own Sound tab.
+// and lamp follow sound, including a delay for a speaker that plays late. Both go through LED Controller's local
+// server (127.0.0.1:8765), which holds the Spotify sign-in and the lights; without it the tab says so. Spotify is set
+// up once in LED Controller's own Sound tab.
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -19,6 +20,8 @@ const LIGHTS = [['strip', 'Strip'], ['lamp', 'Lamp']];
 const MOST_DEVICES = 4;
 /** How long a change made here wins over older reads, and an error stays shown. */
 const SETTLE_MS = 2500;
+/** LED Controller's longest delay for the lights, in ms. */
+const MAX_DELAY_MS = 5000;
 
 /** `text` cut to `most` characters with an ellipsis. */
 function shorten(text, most = 16) {
@@ -80,6 +83,15 @@ class SoundPage extends PolledPage {
         this._smoothValue = value('', {x_expand: false, style_class: 'isle-custom-value isle-leds-amount',
             y_align: Clutter.ActorAlign.CENTER});
         smoothRow.add_child(this._smoothValue);
+        // Holds the colors back for a speaker that plays late, such as a Sonos over AirPlay (about 2 s).
+        smoothRow.add_child(caption('Delay', {style_class: 'isle-custom-caption isle-sound-delay',
+            y_align: Clutter.ActorAlign.CENTER}));
+        this._delay = new PillSlider({trackHeight: 4,
+            onRelease: level => this._setSettings({delay: Math.round(level * MAX_DELAY_MS / 100) * 100})});
+        smoothRow.add_child(this._delay);
+        this._delayValue = value('', {x_expand: false, style_class: 'isle-custom-value isle-leds-amount',
+            y_align: Clutter.ActorAlign.CENTER});
+        smoothRow.add_child(this._delayValue);
         this.add_child(this._content);
 
         this._message = note('', {x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
@@ -179,7 +191,7 @@ class SoundPage extends PolledPage {
             this._sync[light].reactive = Boolean(state?.connected);
             this._sync[light].opacity = state?.connected ? 255 : 100;
         }
-        const {style, from, to, mic, smooth} = status.music;
+        const {style, from, to, mic, smooth, delay = 0} = status.music;
         this._mic.on = mic;
         this._styles.select(style);
         this._from.visible = this._to.visible = style === 'range';
@@ -187,6 +199,8 @@ class SoundPage extends PolledPage {
         this._to.value = to / 359;
         this._smooth.value = smooth / 100;
         this._smoothValue.text = `${smooth}%`;
+        this._delay.value = delay / MAX_DELAY_MS;
+        this._delayValue.text = `${(delay / 1000).toFixed(1)} s`;
     }
 
     async refresh(cancellable) {

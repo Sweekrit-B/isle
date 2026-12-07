@@ -1921,3 +1921,4 @@
 .isle-sound-content { spacing: 12px; }
 .isle-sound-styles { width: 240px; }
 .isle-sound-device-list .isle-segment { padding: 0 10px; }
+.isle-sound-delay { min-width: 48px; padding-left: 8px; }
