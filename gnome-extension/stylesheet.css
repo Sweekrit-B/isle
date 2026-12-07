@@ -1916,3 +1916,8 @@
 .isle-sony-eq-middle { spacing: 4px; }
 .isle-sony-step { width: 28px; height: 28px; border-radius: 14px; color: rgba(255, 255, 255, 0.7); }
 .isle-sony-step:hover { background-color: rgba(255, 255, 255, 0.08); }
+
+/* Sound tab */
+.isle-sound-content { spacing: 12px; }
+.isle-sound-styles { width: 240px; }
+.isle-sound-device-list .isle-segment { padding: 0 10px; }

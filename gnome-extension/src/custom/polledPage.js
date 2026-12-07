@@ -177,8 +177,8 @@ export function segmented(options, onPick, {styleClass = ''} = {}) {
 export function toggleSwitch(accessibleName, onToggle) {
     const button = new St.Button({style_class: 'isle-custom-switch', can_focus: true, accessible_name: accessibleName,
         y_align: Clutter.ActorAlign.CENTER});
-    button.set_child(new St.Widget({style_class: 'isle-custom-switch-knob', x_align: Clutter.ActorAlign.START,
-        y_align: Clutter.ActorAlign.CENTER}));
+    button.set_child(new St.Widget({style_class: 'isle-custom-switch-knob', y_align: Clutter.ActorAlign.CENTER,
+        translation_x: -px(6)}));
     let on = false;
     button.connect('clicked', () => onToggle(!on));
     Object.defineProperty(button, 'on', {
@@ -186,7 +186,8 @@ export function toggleSwitch(accessibleName, onToggle) {
         set(value) {
             on = Boolean(value);
             button.checked = on;
-            button.get_child().x_align = on ? Clutter.ActorAlign.END : Clutter.ActorAlign.START;
+            // St.Bin centres the 14 px knob in the 26 px inside the switch, whatever its alignment: slide it 6 px.
+            button.get_child().translation_x = on ? px(6) : -px(6);
         },
     });
     return button;
