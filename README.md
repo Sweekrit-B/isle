@@ -77,7 +77,7 @@ appear in the same place instead of in the middle of the screen.
 |---|---|---|
 | **ROG** | Performance profile (tagged with the ones asusd picks on AC and on battery), keyboard brightness, battery charge limit; the GPU mode, shown only, since changing it needs a reboot | `asusctl` (asusd makes the privileged change) |
 | **System** | CPU, GPU, RAM and battery power as lines over the last minute with their values now, fan speeds, and the CoolerControl mode | `/proc`, `/sys`, `nvidia-smi` only while the dGPU is already awake, and CoolerControl's local API |
-| **LEDs** | One light at a time: power, colour (presets and hue) or white (warm, neutral, cool and a warmth slider), brightness, the strip's effects, Sound (the light follows this computer's sound), and Disconnect to hand a light to another app; the keyboard's status | [LED Controller](https://github.com/Sweekrit-B/led-controller)'s local server on `127.0.0.1:8765` |
+| **LEDs** | One light at a time: power, colour (presets and hue) or white (warm, neutral, cool and a warmth slider), brightness, the strip's effects (the lamp has Steady only), Sound (the light follows the shape of this computer's music: build-ups, drops and breakdowns), and Disconnect to hand a light to another app; the keyboard's status, shown only | [LED Controller](https://github.com/Sweekrit-B/led-controller)'s local server on `127.0.0.1:8765` |
 | **Sony** | Battery in a ring around the headset's artwork, noise cancelling / ambient / off, ambient level and voice focus, and the equalizer preset with a curve of its bands | [Sony Device Center](https://github.com/Sweekrit-B/sony-device-center)'s `sonyd`, over its Unix socket |
 
 Each tab has an **Open app** button for the full application, and says so plainly when its tool is not running
@@ -110,7 +110,8 @@ the island opens.
    - **System, cooling modes:** CoolerControl, and an access token with write access (Access Protection → Access
      Tokens) alone in `~/.config/isle-custom/coolercontrol-token`, mode `0600`.
    - **LEDs:** LED Controller running as its background service (`led-controller.service`, see its README), so the
-     lights stay connected without its window.
+     lights stay connected without its window. Sound's colours, Delay, the microphone and Spotify are set in LED
+     Controller's own Sound tab (**Open app**), which also shows the song playing and a graph of the sound.
    - **Sony:** `sonyd` running as a user service, so the tab and the Sony Device Center app share one headset
      connection. The headset's artwork is read from Sony Device Center's own `resources/devices`, not shipped here.
 
