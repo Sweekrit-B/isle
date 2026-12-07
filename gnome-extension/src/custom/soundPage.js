@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 
+import {pillButton} from '../widgets.js';
 import {http} from './io.js';
 import {PillSlider, PolledPage, box, caption, note, segmented, toggleSwitch, value} from './polledPage.js';
 
@@ -64,6 +65,9 @@ class SoundPage extends PolledPage {
         this._mic = toggleSwitch('Use the microphone', on => this._setSettings({mic: on}));
         followRow.add_child(this._mic);
         followRow.add_child(note('Microphone', {y_align: Clutter.ActorAlign.CENTER}));
+        // Measures the speaker's delay with the microphone while music plays through it, and sets Delay.
+        this._calibrate = pillButton('Calibrate', 'isle-pill-small', () => this._startCalibration());
+        followRow.add_child(this._calibrate);
 
         const colorsRow = this._row('Colors');
         this._styles = segmented(STYLES, style => this._setSettings({style}), {styleClass: 'isle-sound-styles'});
@@ -87,7 +91,7 @@ class SoundPage extends PolledPage {
         smoothRow.add_child(caption('Delay', {style_class: 'isle-custom-caption isle-sound-delay',
             y_align: Clutter.ActorAlign.CENTER}));
         this._delay = new PillSlider({trackHeight: 4,
-            onRelease: level => this._setSettings({delay: Math.round(level * MAX_DELAY_MS / 100) * 100})});
+            onRelease: level => this._setSettings({delay: Math.round(level * MAX_DELAY_MS / 10) * 10})});
         smoothRow.add_child(this._delay);
         this._delayValue = value('', {x_expand: false, style_class: 'isle-custom-value isle-leds-amount',
             y_align: Clutter.ActorAlign.CENTER});
@@ -122,6 +126,12 @@ class SoundPage extends PolledPage {
         Object.assign(this._status.music, change);
         this._show();
         this._post('/settings', change);
+    }
+
+    _startCalibration() {
+        this._status.music.calibration = {state: 'listening', message: 'Listening for 10 s. Keep the music playing.'};
+        this._show();
+        this._post('/calibrate', {});
     }
 
     _setSync(light, on) {
@@ -166,7 +176,10 @@ class SoundPage extends PolledPage {
         const player = this._player;
         const error = Date.now() - this._error.at < SETTLE_MS * 2 ? this._error.text : '';
         const playing = player?.playing;
-        this._playing.text = error || player?.message
+        const calibration = status.music.calibration ?? {state: 'idle', message: ''};
+        this._calibrate.reactive = calibration.state !== 'listening';
+        this._calibrate.opacity = calibration.state === 'listening' ? 100 : 255;
+        this._playing.text = error || (calibration.state !== 'idle' && calibration.message) || player?.message
             || (playing ? `${playing.title}  ·  ${playing.device}` : '')
             || (status.music.connected ? 'Nothing playing on Spotify' : 'Spotify not connected');
 
@@ -200,7 +213,7 @@ class SoundPage extends PolledPage {
         this._smooth.value = smooth / 100;
         this._smoothValue.text = `${smooth}%`;
         this._delay.value = delay / MAX_DELAY_MS;
-        this._delayValue.text = `${(delay / 1000).toFixed(1)} s`;
+        this._delayValue.text = `${(delay / 1000).toFixed(2)} s`;
     }
 
     async refresh(cancellable) {
