@@ -3,7 +3,8 @@
 
 // The System tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, and the
 // CoolerControl mode, the one thing it changes. Each reading is drawn as a line over the last minute. It reads
-// /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it). The
+// /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it) and the
+// system-dgpu setting allows it (asking every few seconds keeps it awake). The
 // readings are taken every 2 s while the tab is on screen and every 5 s while it is not, so the lines already hold the
 // last minute when it opens; CoolerControl is asked only while the tab is shown. Every read is asynchronous.
 
@@ -12,6 +13,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {icon} from '../widgets.js';
 import {http, readText, run} from './io.js';
@@ -46,6 +48,7 @@ class SystemPage extends PolledPage {
             spacing: 9});
         this._sources = null;
         this._lastCpu = null;
+        this._settings = Extension.lookupByURL(import.meta.url).getSettings();
         this._token = undefined;
         this._modes = null;
         this._backgroundCancellable = new Gio.Cancellable();
@@ -163,9 +166,9 @@ class SystemPage extends PolledPage {
             amd ? readText(`${amd}/gpu_busy_percent`, cancellable) : null,
             ...fans.map(fan => readText(fan.path, cancellable)),
         ]);
-        // Only an awake dGPU is asked: nvidia-smi would wake a suspended one.
+        // Only an awake dGPU is asked: nvidia-smi would wake a suspended one, and asking keeps it awake.
         const dgpuAwake = dgpuState?.trim() === 'active';
-        const dgpu = dgpuAwake
+        const dgpu = dgpuAwake && this._settings.get_boolean('system-dgpu')
             ? parseNvidiaSmi(await run(['nvidia-smi', '--query-gpu=utilization.gpu,temperature.gpu,power.draw',
                 '--format=csv,noheader,nounits'], cancellable))
             : null;

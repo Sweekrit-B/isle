@@ -336,6 +336,10 @@ export default class IslePreferences extends ExtensionPreferences {
     _pagesPage(settings, window) {
         const page = new Adw.PreferencesPage({title: 'Pages', icon_name: 'view-grid-symbolic'});
         page.add(pagesGroup(settings, window));
+        const systemTab = new Adw.PreferencesGroup({title: 'System Tab'});
+        systemTab.add(switchRow(settings, 'system-dgpu', 'Read the NVIDIA GPU',
+            'Its use, temperature and power while it is awake. Asking every few seconds keeps it from going back to sleep'));
+        page.add(systemTab);
         page.add(shortcutsGroup(settings));
         this._addTimer(page, settings);
         this._addClipboard(page, settings, window);
