@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's file tools (isled's `assistant/files.rs`, for a Windows user's folders): search by name, a
-//! folder's contents, the files opened lately and the start of a small text file. Bounded in time, depth and size,
-//! so none loads the computer for long; kept to the user's own folders and other drives, and never where keys,
-//! passwords, sign-ins or apps' own data are. Where the folders are (Windows may have moved Documents, Desktop or
-//! Pictures into OneDrive) is `Places`, filled by `win/assistant`.
-
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
@@ -259,9 +253,8 @@ fn secret(name: &str) -> bool {
     SECRET.contains(&name.to_lowercase().as_str())
 }
 
-/// A path the AI gave, as a path here: from ~ (`~/Downloads`, `~\Downloads`), by a folder's name alone
-/// ("Downloads", "Documents/Work": where Windows keeps that folder now), or whole (`D:\Photos`). Kept to the user's
-/// folder, Windows' own folders for their files and the other drives, and never where keys or sign-ins are.
+/// A path the AI gave, as a path here: from ~ (`~/Downloads`, `~\Downloads`), by a folder's name alone ("Downloads",
+/// "Documents/Work": where Windows keeps that folder now), or whole (`D:\Photos`).
 pub fn root(within: &str, places: &Places) -> Result<PathBuf, String> {
     let within = within.trim().trim_matches('"');
     let rest = within
@@ -640,9 +633,23 @@ fn minute(when: SystemTime, utc_offset: i64) -> String {
 mod tests {
     use super::*;
 
+    /// Where the made-up users live: the temporary folder, or the build's own when that one lies in AppData (as
+    /// Windows keeps it), which Isle never looks in.
+    fn scratch() -> PathBuf {
+        let temp = std::env::temp_dir();
+        let hidden = temp
+            .components()
+            .any(|part| secret(&part.as_os_str().to_string_lossy()));
+        if hidden {
+            PathBuf::from(env!("OUT_DIR"))
+        } else {
+            temp
+        }
+    }
+
     /// A made-up user's folder of its own for each test, as tests run side by side.
     fn tree(test: &str) -> Places {
-        let home = std::env::temp_dir().join(format!("isle-files-{}-{test}", std::process::id()));
+        let home = scratch().join(format!("isle-files-{}-{test}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         for path in [
             "Downloads/TTD Ana final.png",

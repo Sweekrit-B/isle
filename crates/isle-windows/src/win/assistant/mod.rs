@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant on Windows: the AI the user picked, found as isled finds it (`crate::ai`), asked in a worker thread
-//! as isled asks it (one process per conversation, kept up a while for a follow-up; `engine.rs` has what every AI
-//! shares, each AI's own way a module beside it), its words shown as it writes them, and the conversation kept as
-//! isled keeps it. Its view is `voice.rs`; this is what the app does with it: opening, typing, asking, answering,
-//! closing.
-
 mod act;
 mod agent;
 mod agy;
@@ -27,7 +21,9 @@ use engine::{Engine, Out};
 use isle_assistant::claude as shared;
 use isle_assistant::provider::{Failure, Provider, explain};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, SetFocus, UnregisterHotKey,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetForegroundWindow, GetShellWindow, GetWindowLongPtrW, IsWindow, IsWindowVisible,
     KillTimer, PostMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, WM_APP,
@@ -51,6 +47,8 @@ const ACT: usize = 1;
 const OFFER: usize = 2;
 /// The AIs were looked for (`ai::lookup`): a request waiting for that is asked, and Settings drawn again.
 const LOOKED: usize = 3;
+/// The shortcut's id with Windows.
+pub const HOTKEY: usize = 0x1515;
 /// The island's window, for the AIs' lookup to tell when it is done.
 static ISLAND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Its timers on the island's window: the answer goes, the AI quits after a while unused, the field comes back
@@ -163,6 +161,8 @@ pub struct Service {
     model: String,
     /// The selection and notifications gathered as the assistant opened, for its next request.
     gathered: Arc<Mutex<super::selection::Gathered>>,
+    /// Its shortcut is registered with Windows.
+    shortcut: bool,
     /// The window that had the keys before the assistant took them, given them back as it closes.
     pub(super) keys_from: Option<isize>,
     /// The island came to the front for a command that may make Windows ask for an administrator (`act.rs`).
@@ -191,6 +191,9 @@ impl Service {
         // The AIs are looked for off this thread, and leave out the PATH's folders on other computers.
         ISLAND.store(hwnd.0 as isize, Ordering::Relaxed);
         ai::lookup::tell_when_looked(looked);
+        // The island, made first, began the first look: done already, it told no one, and the ✦ would wait for
+        // the next look (five minutes) to show.
+        looked();
         ai::network_from(super::paths::network);
         Self {
             hwnd,
@@ -206,6 +209,7 @@ impl Service {
             provider: None,
             model: String::new(),
             gathered: Arc::default(),
+            shortcut: false,
             keys_from: None,
             fronted: false,
             prompt_told: false,
@@ -495,7 +499,6 @@ fn show_failure(shared: &Arc<Mutex<Shared>>, provider: Provider, failure: Failur
         report.error = failure.error;
         report.hint = failure.hint;
         report.sign_in = failure.sign_in;
-        report.set_up = failure.set_up;
         report.provider = provider.id().into();
         report.draft.clear();
         report.activity.clear();
@@ -539,11 +542,7 @@ fn now_and_today() -> (String, i64) {
 pub const ASSISTANT_ALERT: &str = "assistant";
 
 impl App {
-    /// Opens the assistant ready to type to, the conversation above it when there is one (`_openVoice` with the
-    /// mouse).
-    /// Whether the assistant is there to use: Settings has it on, and an AI Isle can ask is on this PC (signed in
-    /// or not: the island offers the sign-in). With none its ✦, its shortcut and its face stay away, as nothing
-    /// would answer; they come by themselves once one is found.
+    /// Opens the assistant ready to type to, the conversation above it when there is one (`_openVoice` with the mouse).
     pub(super) fn assistant_usable(&self) -> bool {
         self.settings.voice_assistant && !ai::installed_here().is_empty()
     }
@@ -571,7 +570,7 @@ impl App {
     fn assistant_presence(&mut self) {
         let usable = self.assistant_usable();
         if self.island.set_voice_on(usable) {
-            self.voice_shortcut();
+            self.assistant_shortcut();
             self.island.changed(&self.graphics, &self.settings);
             self.redraw();
         }
@@ -588,8 +587,6 @@ impl App {
         let history = self.assistant.chat.items.clone();
         let voice = &mut self.island.voice;
         voice.restart();
-        voice.greeting = None;
-        voice.follow_up = None;
         voice.close_chat();
         voice.set_history(history);
         // A request still at work shows its progress.
@@ -615,14 +612,8 @@ impl App {
         );
     }
 
-    /// The answer or error on show goes on its own time.
-    pub(super) fn assistant_closes_after(&mut self, report: &Report) {
-        self.close_later(crate::voice::close_after(report));
-    }
-
-    /// The keys come to the field: the island's window in front, which takes none otherwise (WS_EX_NOACTIVATE),
-    /// the window that had them noted to be given them back. Windows may keep them where they are (another window
-    /// holds the foreground): the field then shows no caret, and a click on it asks again.
+    /// The keys come to the field: the island's window in front, which takes none otherwise (WS_EX_NOACTIVATE), the
+    /// window that had them noted to be given them back.
     fn take_keys(&mut self) {
         if self.front() {
             self.island.voice.focused = true;
@@ -651,15 +642,15 @@ impl App {
         true
     }
 
-    /// The keys go back: the island takes none again until asked, and (`back`, while it still has them) the window
-    /// that had them gets them again, or the desktop if that one is gone.
+    /// The keys go back: the island takes none again until asked, and (`back`, while it still has them) the window that
+    /// had them gets them again, or the desktop if that one is gone.
     pub(super) fn give_keys(&mut self, back: bool) {
         let hwnd = self.island.hwnd;
         let before = self.assistant.keys_from.take();
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
-            if back && GetForegroundWindow() == hwnd {
+            if back && before.is_some() && GetForegroundWindow() == hwnd {
                 let to = before
                     .map(|window| HWND(window as *mut _))
                     .filter(|&window| {
@@ -681,11 +672,52 @@ impl App {
             let _ = KillTimer(Some(self.island.hwnd), TYPE_TIMER);
         }
         self.give_keys(true);
-        self.voice_closed();
         self.island
             .go(&self.graphics, State::Closed, &self.settings);
         self.run_later();
         self.assistant_sign();
+    }
+
+    /// The shortcut let go (Windows gives its keys to whoever has them next).
+    pub(super) fn assistant_shortcut_away(&mut self) {
+        if self.assistant.shortcut {
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.island.hwnd), HOTKEY as i32);
+            }
+            self.assistant.shortcut = false;
+        }
+    }
+
+    /// The shortcut, registered with Windows as Settings has it (none while the assistant is off).
+    pub(super) fn assistant_shortcut(&mut self) {
+        self.assistant_shortcut_away();
+        if !self.assistant_usable() {
+            return;
+        }
+        if let Some((modifiers, key)) = crate::voice::shortcut(&self.settings.voice_shortcut) {
+            // Taken by another app, it simply isn't there (the ✦ still opens it).
+            self.assistant.shortcut = unsafe {
+                RegisterHotKey(
+                    Some(self.island.hwnd),
+                    HOTKEY as i32,
+                    HOT_KEY_MODIFIERS(modifiers) | MOD_NOREPEAT,
+                    key,
+                )
+            }
+            .is_ok();
+        }
+    }
+
+    /// The shortcut pressed: the assistant opens with its field ready; open already, the keys come to the field.
+    pub(super) fn assistant_hotkey(&mut self) {
+        if self.island.hidden || !self.assistant_usable() {
+            return;
+        }
+        if self.island.state != State::Voice {
+            self.assistant_open();
+        } else if !self.island.voice.phase().working() {
+            self.assistant_ask(Ask::Type);
+        }
     }
 
     /// A click on the assistant.
@@ -693,9 +725,8 @@ impl App {
         let ideas = crate::voice::IDEAS;
         match ask {
             Ask::Open => self.assistant_open(),
-            Ask::Type | Ask::Field => {
-                // Typed instead: listening gives way.
-                self.voice_cancel();
+            // The face too: on Windows a request is typed.
+            Ask::Type | Ask::Field | Ask::Face => {
                 if !self.island.voice.typing() {
                     self.island.voice.start_typing("");
                 }
@@ -714,9 +745,6 @@ impl App {
                     self.refit();
                 }
             }
-            // The face: speak again, or finish speaking; while typing, and the field's mic, say it instead.
-            Ask::Face if !self.island.voice.typing() => self.voice_key(),
-            Ask::Face | Ask::Speak => self.voice_listen(),
             Ask::Run => self.assistant_answer_offer(true),
             Ask::Deny => self.assistant_answer_offer(false),
             Ask::Stop => {
@@ -747,7 +775,6 @@ impl App {
                     self.refit();
                 }
             }
-            Ask::SetUp => self.voice_set_up(),
             Ask::OpenChat => {
                 self.island.voice.open_chat();
                 if !self.island.voice.phase().working() {
@@ -837,10 +864,8 @@ impl App {
         unsafe {
             let _ = KillTimer(Some(self.island.hwnd), UNDO_TIMER);
         }
-        if let Some(old) = self.assistant.undone.take()
-            && Provider::from_id(&old.provider) == Some(Provider::Claude)
-        {
-            forget_claude(&self.assistant.local.join("assistant"), &old.conversation);
+        if let Some(old) = self.assistant.undone.take() {
+            forget_conversation(&self.assistant.local, &old.provider, &old.conversation);
         }
         self.assistant.drop_conversation(true);
         self.assistant.chat = Chat::default();
@@ -896,9 +921,8 @@ impl App {
             .set_history(self.assistant.chat.items.clone());
         self.island.voice.set_report(report);
         self.refit();
-        // The AIs looked for anew for each request, off this thread, and asked once they are (`LOOKED`): one
-        // installed or signed in to since the last look is there to answer at once, as on GNOME. A look takes a
-        // few milliseconds; the AI's own start, seconds.
+        // The AIs looked for anew for each request, off this thread, and asked once they are (`LOOKED`): one installed
+        // or signed in to since the last look is there to answer at once, as on GNOME.
         ai::lookup::stale();
         match ai::lookup::looked() {
             Some(found) => self.ask_with(text, &found),
@@ -1095,6 +1119,12 @@ impl App {
         self.island.voice.set_report(report.clone());
         self.refit();
         if answered {
+            // On Windows the assistant is typed to: any answer opens the conversation with the field ready for a
+            // follow-up (a question back included), rather than the island closing on it after the reading time.
+            if !self.island.voice.chat_open {
+                self.island.voice.open_chat();
+                self.refit();
+            }
             if self.island.voice.chat_open {
                 // In the conversation the answer is already in the list: the field is ready for the next word.
                 unsafe {
@@ -1105,7 +1135,7 @@ impl App {
                         None,
                     );
                 }
-            } else if !(report.listen && self.voice_follow_up(&report.reply)) {
+            } else {
                 self.island.voice.focused = false;
                 self.close_later(crate::voice::close_after(&report));
             }
@@ -1173,7 +1203,13 @@ impl App {
             return true;
         }
         if !self.island.voice.typing() {
-            return false;
+            // An answer or an error on show, the island still holding the keys: a letter typed brings the field
+            // back with it, as a click on the keyboard does (it was swallowed before).
+            let letter = message == WM_CHAR && key >= 0x20 && key != 0x7F;
+            if !letter || self.island.voice.phase().working() {
+                return false;
+            }
+            self.island.voice.start_typing("");
         }
         let control = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
         let entry = &mut self.island.voice.entry;
@@ -1220,10 +1256,8 @@ impl App {
         true
     }
 
-    /// The window lost the keys (another window in front): the island takes none again until asked, and the
-    /// assistant closes, as a click outside GNOME's closes it (its grab; controller.js's `_setKeyboard`). Left open
-    /// it would have no keys, so Esc could not close it. What it works on carries on, and its answer comes as an
-    /// alert (`tell_closed`).
+    /// The window lost the keys (another window in front): the island takes none again until asked, and the assistant
+    /// closes, as a click outside GNOME's closes it (its grab; controller.js's `_setKeyboard`).
     pub(super) fn assistant_inactive(&mut self) {
         if self.island.voice.focused || self.assistant.keys_from.is_some() {
             self.give_keys(false);
@@ -1267,7 +1301,7 @@ impl App {
             lead: Lead::Icon(if failed {
                 "isle-warning-symbolic"
             } else {
-                "isle-mic-symbolic"
+                "isle-sparkle-symbolic"
             }),
             title: said,
             // An answer may take three lines, so a question at its end still shows.
@@ -1312,8 +1346,6 @@ fn sign_in_file(local: &Path) -> Option<PathBuf> {
 }
 
 /// Opens a console with `provider`'s CLI to sign in (`openSignIn`): it asks there, and Isle never handles the code.
-/// The CLI itself in a console of its own (an npm one run by Node), never through cmd.exe; the console goes once it
-/// is done.
 fn sign_in(provider: Provider) -> bool {
     // As last looked for (looking may wait on the disk); looked for again before the next request, signed in then.
     ai::lookup::stale();

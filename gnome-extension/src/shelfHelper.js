@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Drives `isle-shelf`, the GTK window over the Files tab that does drag and drop
-// (shell actors cannot); started as a drag begins, shown once the island covers it.
-
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -12,7 +9,7 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
-import {px, uiScale} from './compat.js';
+import {displayScale, px} from './compat.js';
 
 const BUS_NAME = 'io.github.zickrian.isle.ShelfWindow';
 const OBJECT_PATH = '/io/github/zickrian/isle/ShelfWindow';
@@ -58,9 +55,7 @@ const CANNOT_START = [
 const DRAG_PROXIMITY = 120;
 /** How soon a new place for the window is looked at again; see `sync`. */
 const RECHECK_MS = 24;
-/** The helper's window fades in over the island's own tiles for this long (ms), then takes over from them. Shown at
- * once, a window that came up again could show its last, empty frame for one more before GTK's new one reached the
- * screen: the tiles beneath, already gone, left the tab blank for that frame. */
+/** The helper's window fades in over the island's own tiles for this long (ms), then takes over from them. */
 const FADE_IN_MS = 120;
 /** A helper from before 1.5 never says it has drawn: its window shows this long (ms) after its first frame. */
 const DRAWN_WAIT_MS = 300;
@@ -129,7 +124,7 @@ export class ShelfHelper extends Signals.EventEmitter {
         /** The scale the helper was set to draw at (see `_checkScale`), for a new one to start at; null if never. */
         this._helperScale = null;
         this._scaledOwner = null;
-        /** Stage pixels per logical one the helper takes, if not `uiScale` (one that can't be set to match). */
+        /** Stage pixels per logical one the helper takes, if not `displayScale` (one that can't be set to match). */
         this._unit = null;
         this._cancellable = new Gio.Cancellable();
 
@@ -277,7 +272,7 @@ export class ShelfHelper extends Signals.EventEmitter {
             this._page.helperActive = false;
         };
         // The helper takes GTK's logical pixels, which it multiplies by its own scale.
-        const unit = this._unit ?? uiScale();
+        const unit = this._unit ?? displayScale();
         const [x, y, width, height] = logical(rect, unit);
         const [ax, ay, awidth, aheight] = logical(area, unit);
         this._asked = {x, y, width, height};
@@ -429,7 +424,7 @@ export class ShelfHelper extends Signals.EventEmitter {
         // Still at an earlier place's size or spot (its sides disagree): its next size tells.
         if (!across || off(frame.height / asked.height) || (asked.x > 0 && off(frame.x / asked.x)))
             return;
-        const unit = this._unit ?? uiScale();
+        const unit = this._unit ?? displayScale();
         if (Math.abs(across / unit - 1) <= SCALE_SLACK)
             return;
         // Twice at most for each helper: one that can't be set right is left be, not placed again and again.
@@ -450,7 +445,7 @@ export class ShelfHelper extends Signals.EventEmitter {
                 this._scaling = false;
                 return;
             }
-            const wanted = error ? 0 : result[0] * uiScale() / across;
+            const wanted = error ? 0 : result[0] * displayScale() / across;
             const whole = Math.round(wanted);
             if (whole < 1 || whole > 4 || Math.abs(wanted - whole) > SCALE_SLACK * whole) {
                 // An older helper, or a scale GTK can't draw at: the window at least goes where it belongs.

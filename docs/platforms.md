@@ -1,7 +1,7 @@
 # Isle on each system
 
 How Isle is laid out for the systems it runs on, how a release is made for them, and how each finds its updates.
-GNOME is the first; Windows 11 is the second; KDE comes after, and takes its place here without anything above
+GNOME is the first; Windows is the second; KDE comes after, and takes its place here without anything above
 it moving.
 
 ## The parts
@@ -10,10 +10,10 @@ it moving.
 |---|---|---|
 | `crates/isle-core` | The rules every system shares: timers, reminders, lyrics' timing, calendars, which release is newest. No D-Bus, no window, no network. | All |
 | `crates/isle-daemon` | `isled`, the Linux service: music (MPRIS), AI usage, the assistant, the shelf, phone sharing, on D-Bus. | Linux (GNOME, later KDE) |
-| `crates/isle-shelf`, `crates/isle-whisper` | The Shelf's drag-and-drop window (GTK), and speech recognition (whisper.cpp) for the assistant. | Linux; `isle-whisper` on Windows too |
+| `crates/isle-shelf`, `crates/isle-whisper` | The Shelf's drag-and-drop window (GTK), and speech recognition (whisper.cpp) for the assistant. | Linux |
 | `crates/isle-assistant` | The assistant's rules both systems run: what the AIs answer and how it is read, who they are, Claude Code's arguments. | All |
 | `gnome-extension/` | The island on GNOME Shell (GJS). Talks to `isled` on D-Bus. | GNOME 46 to 51 |
-| `crates/isle-windows` | Isle for Windows 11: the island, drawn by Windows' own compositor, and its work, in one program. Its platform-free parts (the island's shape, springs, sizes, look, clock, settings) build and are tested on Linux too. | Windows 11 |
+| `crates/isle-windows` | Isle for Windows: the island, drawn by Windows' own compositor, and its work, in one program. Its platform-free parts (the island's shape, springs, sizes, look, clock, settings) build and are tested on Linux too. | Windows 10 (2004+), 11 |
 | `kde/` (later) | The island on KDE Plasma. It will talk to the same `isled` as GNOME. | KDE Plasma |
 
 What a system shows is its own (GNOME's extension, Windows' program, KDE's later); what it knows comes from
@@ -29,7 +29,8 @@ same files where they can be (icons) and copied, with the file and the name they
 follows that system, so Isle is at home on it and not a copy set down there:
 
 - **Type.** GNOME's island is set in Inter (`data/fonts`), which Isle brings. Windows' is set in Windows 11's own
-  Segoe UI Variable, as the taskbar's clock and Settings are; Isle for Windows carries no font.
+  Segoe UI Variable, as the taskbar's clock and Settings are (Segoe UI on Windows 10, which hasn't it); Isle for
+  Windows carries no font.
 - **Size.** On Windows the island follows Windows' scale for its display (Settings → Display → Scale), as every
   Windows program does: its type is as large as Windows' own, and both change the moment the scale does. Open,
   it takes two fifths of the screen's width at most (`layout::OPEN_SHARE`, about what a notch's panel takes of a
@@ -41,7 +42,20 @@ follows that system, so Isle is at home on it and not a copy set down there:
   floats.
 - **Its own space.** With Settings → Island → Its own space on, the top of the display kept for the notch is
   4 px taller than the notch (`layout::NOTCH_SPACE_GAP`), so a maximised window's top edge is a little under the
-  island, as under GNOME's top bar, not against it. The pill already has its gap on both sides.
+  island, as under GNOME's top bar, not against it. The pill already has its gap on both sides. Another app's
+  top toolbar keeps its place above the strip, as Windows stacks them. Settings → Island → Top bar, shown with it,
+  shades the strip from see-through glass (0, the default) to black in steps of 5, as GNOME's Top bar shades its bar;
+  at black the notch blends into it. Nothing is blurred behind it, and clicks still reach the windows under it.
+- **Other apps' top bars.** A taskbar moved to the top, or a bar such as YASB, Zebar, Seelen UI or MyDockFinder's,
+  keeps the top of the display as its own (Windows' work area). A closed pill sits in the middle of that bar, as
+  much room above it as below, when the bar has room for it and 3 px each side (34 px at 100%); in a bar too short
+  it hangs 3 px under it. The notch hangs from the bar's bottom edge as it hangs from the screen's. The island moves
+  once when the bar comes, goes or changes height, stays above an always-on-top bar, and opens down from where it
+  is (`layout::below_bars`). With something full screen, the bars hide and the island is at the top again. With Its
+  own space on, the pill stays centred in Isle's own strip, which Windows keeps below the other bar.
+- **Clock.** As Windows, the island's clock follows Windows' short time format (Settings → Time & language →
+  Language & region → Regional format), 12- or 24-hour and with AM/PM or not, as the taskbar's clock does; a
+  12-hour clock chosen in Isle has Show AM/PM.
 - **One size, one height.** Windows has no Size and no Island height in Settings: the closed island is 30 px
   tall (a pill 28), Isle's own, at whatever scale Windows gives it.
 - **Two looks.** Windows has Black and Glass; Clear Glass is GNOME's. A settings file that says Clear Glass
@@ -65,7 +79,7 @@ Pointing at a copy brings the island there; it goes back to the display in use o
 **Windows has one size.** Isle for Windows has no Size setting and no Large anywhere in its code: the island,
 its pages and its type are GNOME's Standard sizes only. Large was asked for on GNOME only; on Windows Isle keeps to
 one size, its own, rather than offer a larger one nobody asked for. Don't add a Size row, a tray item or `large`
-sizes back to `crates/isle-windows`; a `size` kept in a settings file is simply left alone.
+sizes back to `crates/isle-windows`; a `size` or `large` kept in a settings file is simply left alone.
 
 ## Versions and releases
 
@@ -106,7 +120,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
 
 ## Building and releasing for Windows
 
-- `packaging/windows/isle.iss` is the setup (Inno Setup 6.6 or newer): Windows 11 and x64 only, for the user alone,
+- `packaging/windows/isle.iss` is the setup (Inno Setup 6.6 or newer): Windows 10 (version 2004, build 19041) or newer and x64 only, for the user alone,
   no administrator, in `%LOCALAPPDATA%\Programs\Isle`, a Start menu entry and an uninstaller; Isle's settings are
   in `%APPDATA%\Isle`, what it keeps on this computer in `%LOCALAPPDATA%\Isle`. It closes a running Isle itself
   (its window asked to close, as Quit does) and starts it again afterwards. CI compiles it on each push.
@@ -122,15 +136,11 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
   Linux until Windows ships.
 - On Linux, `isle.exe` can be built for trying it out with Zig as the linker (`x86_64-pc-windows-gnullvm`); the
   release is built with Microsoft's toolchain on Windows.
-- `isle-whisper.exe` (speech to text) is built with Microsoft's toolchain only, and needs `CMAKE_C_FLAGS_RELEASE`
-  and `CMAKE_CXX_FLAGS_RELEASE` set to `/MT /O2 /Ob2 /DNDEBUG`: with Visual Studio's generator the cmake crate sets
-  whisper.cpp's Release flags itself and leaves out the optimization (Isle 1.8.0's helper took about 3 minutes for a
-  2-second request). The release workflow sets them, and fails a build that has C's `assert` linked in.
-- Both programs carry the C runtime (`+crt-static` in `.cargo/config.toml`, `/MT` for whisper.cpp): Windows has no
+- `isle.exe` carries the C runtime (`+crt-static` in `.cargo/config.toml`): Windows has no
   Visual C++ runtime of its own, and Isle 1.8.0, built to load it, did not start on a PC where no other program had
   installed it. The release workflow fails a build that asks for `VCRUNTIME140.dll` or `MSVCP140.dll`.
 - **Signing** is ready in the release workflow and off until a provider's secrets are set (the workflow's `windows`
-  job says which): Azure Trusted Signing, or SignPath, free for open source. Signed, `isle.exe`, `isle-whisper.exe`
+  job says which): Azure Trusted Signing, or SignPath, free for open source. Signed, `isle.exe`
   and the setup carry the publisher's name, SmartScreen stops warning once the certificate is known, Isle's identity
   package comes with them (so Isle can read notifications and Windows' calendars: set the variable `ISLE_PUBLISHER`
   to the certificate's subject as well), and Isle's updater then runs only setups from that same publisher.
@@ -146,7 +156,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
 
 ## Installing, updating and removing Isle on Windows
 
-- **Installing.** Isle needs Windows 11 (x64; Windows 11 on Arm runs it as x64). Download
+- **Installing.** Isle runs on Windows (x64; Windows on Arm runs it as x64; version 2004 or newer). Download
   `isle-<version>-windows-x64-setup.exe` from the newest release on GitHub and open it. It installs for you alone,
   without asking for an administrator. It shows Isle's license (free software: there is nothing to accept), asks
   whether Isle should start when you sign in to Windows (on: Isle is part of your desktop, as it is on GNOME; you
@@ -159,7 +169,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
 - **Removing.** Settings → Apps → Installed apps → Isle → Uninstall. Isle is closed and everything it added is taken
   away: its files, its Start menu entry, its start at sign-in, its identity package, its hooks in Claude Code's and
   Codex's settings, and the setups it downloaded. It asks whether to remove your settings and what Isle keeps
-  (reminders, Isle's events, clipboard history, lyrics, speech models) too; No keeps them, so Isle is as it was if
+  (reminders, Isle's events, clipboard history, lyrics) too; No keeps them, so Isle is as it was if
   you install it again.
 - **With winget**, once Isle is published there: `winget install zickrian.Isle`, `winget upgrade zickrian.Isle`,
   `winget uninstall zickrian.Isle` (which keeps your settings).
@@ -169,8 +179,7 @@ newest that is out and has its own package (`isle-core`'s `release::newest`):
   (the `.sha256` file; in PowerShell, `Get-FileHash <setup>`), and GitHub records where it was built (`gh
   attestation verify <setup> --repo zickrian/isle`).
 - **If your antivirus flags Isle**, it is mistaken: Isle reads no keys (no keyboard hooks), injects nothing into other
-  programs, and downloads no program but its own updates, from github.com (songs' lyrics and, once you turn speech
-  on, its speech models are words and data, never run). Some of what it does looks like what
+  programs, and downloads no program but its own updates, from github.com (songs' lyrics are words, never run). Some of what it does looks like what
   harmful programs do, so here is each, and why: it starts when you sign in (only if you said so, from Windows' own
   Run list); it runs a downloaded program (its own update, checked first); it reads the clipboard (only for the
   Shelf's clipboard history, while that's on, skipping what password managers mark private); it listens on your
@@ -223,19 +232,26 @@ shows its own banner as well; to see them only in the island, turn off "Show not
 in Windows' notification settings.
 
 Do Not Disturb is Windows' own: Isle reads it (no alerts while it is on, as GNOME's), but no app may switch it,
-so the bell opens Windows' notification settings, where it is.
+so the bell opens Windows' notification settings, where it is. The Alarms only Windows turns on by itself while
+something is full screen holds Isle's alerts too, unless Settings → Alerts over full-screen apps is on: then they
+show over it, while Do Not Disturb turned on by hand or on a schedule (Windows' priority only) still holds them.
 
 ## What Isle does on Windows
 
 The same pages, alerts and settings as GNOME's, drawn to GNOME's sizes: Music (with synced lyrics, the pin and the
-seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with a phone), Calendar
-(Windows' own calendars and Isle's events, with alerts before them), Apps, Devices, Usage, the Call tab during a
-call, the assistant (the bot, chat, voice), answering Claude Code and Codex, and the alerts for the volume and
-brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows allows less, Isle does the nearest
-honest thing and says so in Settings:
+seekbar's wave), Notifications, Timer, Reminders, Shelf (files, clipboard history, sharing with
+a phone), Calendar (Windows' own calendars and Isle's events — a title, its time from the time row, edited with the
+pencil, and alerted of before and as they start), Apps, Devices, Usage (Claude, ChatGPT through
+Codex, and Antigravity), the Call tab during a call, the assistant (the bot, chat), answering Claude Code and Codex,
+and the alerts for the volume and brightness, the battery, Bluetooth, the network and Caps Lock. Where Windows
+allows less, Isle does the nearest honest thing and says so in Settings:
 
 - Windows' own volume and brightness flyout can't be hidden by an app: Isle's shows beside it.
-- Windows' Do not disturb can't be switched by an app: during focus Isle holds back its own alerts instead.
+- Windows' Do not disturb can't be switched by an app: during focus Isle holds back its own alerts instead. The
+  first focus session that starts with Windows' own off says once that other apps can still show banners, with a
+  button to Windows' notification settings.
+- Esc closes the open island however it was opened: Esc is a hot key Isle holds only while the island is open
+  (and lets go while a field in it is typed in); no other key is taken from the app in front.
 - Caps Lock is read as a state a few times a second, only while its alert is on and the island isn't hidden; no
   key is ever read (no hooks).
 - Screen sharing can't be seen: the privacy dots are the camera's and the microphone's, and the call's preview
@@ -246,16 +262,16 @@ honest thing and says so in Settings:
 - Shortcuts are Windows' hot keys, set by pressing them; the assistant's is Win+Alt+I, as Win+I is Windows' own.
 - A colour of your own for the assistant and for its glow (Settings → Assistant → Look: Colour's last tile, Glow's
   "Your own colour") is picked in Windows' own colour dialog, as GNOME's is in GTK's.
-- Speech recognition has one model, whisper.cpp's small (265 MB, downloaded once when the assistant is first asked
-  to listen), and no row to choose another as GNOME has: of the smaller ones, base got 44% of the words of spoken
-  Indonesian wrong and tiny 61%, small 21% (25 recordings from FLEURS, the language found by itself).
+- The assistant is typed to, not spoken to: it has no microphone and no speech recognition (to Isle 1.8.2 it had,
+  with whisper.cpp's small model: heavy, and slow to start; an upgrade removes it and its model).
 - Three AIs answer the assistant on Windows: Claude Code, Codex and Antigravity, each driven as isled drives it
   (`crates/isle-windows/src/ai/`, `src/win/assistant/`), found where its own Windows installer puts it and on
   the PATH as Windows has it now (never in a network folder), and offered in Settings only when installed.
   Antigravity keeps its sign-in in Windows' Credential Manager, which Isle does not read: it counts as signed in
   once it has answered or listed its models, until it says it is not. Until then Automatic takes it only when
   it is all there is; picked in Settings it answers at once. Signed in, the order is Claude Code, Codex,
-  Antigravity.
+  Antigravity. The other AIs isled asks are not part of Isle for Windows: one picked in an older Isle's
+  settings.json is Automatic, and their settings in the file are kept as they are.
 - The assistant is there only with an AI to ask: its ✦, its shortcut and its face show while Settings has it on
   and one of the three is installed (signed in or not: the island offers the sign-in), and come by themselves
   once one is installed. GNOME shows them from the setting alone. The AIs are looked for anew at every request,
@@ -285,4 +301,3 @@ honest thing and says so in Settings:
   click outside closes GNOME's; an answer that comes after that is an alert, and a click on it opens the
   assistant again.
 - Settings that are GNOME's alone (the top bar, Super+V) are not there.
-

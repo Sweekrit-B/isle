@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The clipboard history on Windows: what isled's Clipboard1 keeps on Linux (crates/isle-daemon/src/clipboard.rs),
-//! kept here with isle-core's rules (at most 20 recent items and 10 pinned, text up to 512 KB, pictures by their
-//! content), saved beside Settings; and what GNOME's clipboard.js and Shelf page do with it: a copy kept as Windows
-//! says the clipboard changed, unless it is Isle's own, private, or from a program left out; a password manager's
-//! copy cleared soon after leaves the history too; an item put back, pinned, handed to Files, removed or cleared.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -101,10 +95,10 @@ impl History {
         history
     }
 
-    /// Windows tells `hwnd` of each copy while `on` (history kept, its page in the island), and nothing otherwise.
-    pub fn listen(&mut self, hwnd: HWND, on: bool) {
+    /// Enables or disables Windows clipboard notifications; returns true when newly enabled.
+    pub fn listen(&mut self, hwnd: HWND, on: bool) -> bool {
         if on == self.listening {
-            return;
+            return false;
         }
         self.listening = if on {
             unsafe { AddClipboardFormatListener(hwnd) }.is_ok()
@@ -112,6 +106,7 @@ impl History {
             let _ = unsafe { RemoveClipboardFormatListener(hwnd) };
             false
         };
+        self.listening
     }
 
     /// The clipboard's number after Isle put something there itself.
@@ -121,9 +116,7 @@ impl History {
         }
     }
 
-    /// Saved on a thread of its own: whole or not at all, written beside it, then moved over it. Two copies close
-    /// together are two saves: written one after the other, never both into the same file at once, and an older
-    /// one never over a newer.
+    /// Saved on a thread of its own: whole or not at all, written beside it, then moved over it.
     pub fn save(&self) {
         if !self.writable {
             return;
@@ -136,6 +129,7 @@ impl History {
         let this = saves.1.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = std::thread::Builder::new()
             .name("isle-clipboard-save".into())
+            .stack_size(256 * 1024)
             .spawn(move || {
                 let (writing, newest) = &*saves;
                 let _one = writing.lock().unwrap_or_else(PoisonError::into_inner);
@@ -290,11 +284,14 @@ impl App {
             .cloned()
             .collect();
         let off = !self.clips_on();
-        self.shelf.history.listen(self.island.hwnd, !off);
+        let started = self.shelf.history.listen(self.island.hwnd, !off);
         self.island.shelf.clips.set(items, off);
         self.clips_needs();
         self.island.changed(&self.graphics, &self.settings);
         self.shelf_redraw();
+        if started {
+            self.shelf_clipboard();
+        }
     }
 
     /// Asks for the icons and thumbnails the cards want.
@@ -494,9 +491,8 @@ impl App {
         }
     }
 
-    /// What the search field said: Enter copies the first card shown (to paste where the keys go back to), Esc
-    /// puts the search away, the keys gone elsewhere put an empty one away (`_closeSearch`), and a search left
-    /// with its words is let go once the Shelf no longer shows.
+    /// What the search field said: Enter copies the first card shown (to paste where the keys go back to), Esc puts the
+    /// search away, the keys gone elsewhere put an empty one away (`_closeSearch`).
     pub(in crate::win) fn clips_search_field(&mut self, said: super::super::field::Said) -> bool {
         use super::super::field::Said;
         match said {

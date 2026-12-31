@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Shelf's Phone tab while sharing with a phone: the QR code isled made, what to do with it, the phones
-// that ask to connect (Allow or Deny here too) and what to know about the network.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {VERTICAL, onUiScale, uiScale} from '../compat.js';
+import {VERTICAL, iconSize, onUiScale, uiScale} from '../compat.js';
 import {icon, iconButton, label, pillButton, wrapLines} from '../widgets.js';
 
 /** The tallest the code may be (CSS px): the page's height less its top padding. */
@@ -139,7 +136,7 @@ export const PhoneView = GObject.registerClass({
         this._removing = new Set();
 
         this._note = new St.BoxLayout({style_class: 'isle-phone-note'});
-        this._note.add_child(new St.Icon({gicon: icon('isle-warning-symbolic'), icon_size: 12, y_align: Clutter.ActorAlign.START,
+        this._note.add_child(new St.Icon({gicon: icon('isle-warning-symbolic'), icon_size: iconSize(12), y_align: Clutter.ActorAlign.START,
             style_class: 'isle-phone-note-icon'}));
         this._noteText = label('', 'isle-phone-note-text', {x_expand: true});
         wrapLines(this._noteText);

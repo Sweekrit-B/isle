@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Shelf page: Clipboard (copy history; Super+V to search, ← → ↑ ↓ to choose, Enter to paste),
-// Files (dropped files to drag or copy into any app) and, while sharing, Phone (a QR code to scan).
-
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import {VERTICAL, onUiScale} from '../compat.js';
+import {typeColor} from '../colors.js';
+import {HIDE_WHILE_SHARING, clipsVisibility} from '../clipRules.js';
+import {VERTICAL, iconSize, onUiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
 import {DropLight} from '../dropLight.js';
+import {PAGE_HEIGHT} from '../expanded.js';
 import {Thumbnails} from '../thumbnails.js';
 import {icon, iconButton, label, pillButton, setEnabled, underGear} from '../widgets.js';
 import {ClipsView} from './clips.js';
@@ -86,8 +87,8 @@ export const ShelfPage = GObject.registerClass({
             if (this._light.colors)
                 this._files.glowColors = this._light.colors;
         });
-        this._light.connect('frame', (_light, time, level) => {
-            this.emit('tint-motion', time, level);
+        this._light.connect('frame', (_light, time, level, bloom) => {
+            this.emit('tint-motion', time, level, bloom);
             this._files.light = level;
         });
 
@@ -131,10 +132,11 @@ export const ShelfPage = GObject.registerClass({
                 this._syncRefusal();
         });
         this.watch(['share'], () => this._syncShare());
-        this._settingsChanged = settings.connect('changed::clipboard-history', () => this._refresh('clips'));
+        this._settingsChanged = ['clipboard-history', HIDE_WHILE_SHARING]
+            .map(key => settings.connect(`changed::${key}`, () => this._refresh('clips')));
         this.connect('destroy', () => {
             this._destroyed = true;
-            settings.disconnect(this._settingsChanged);
+            this._settingsChanged.forEach(id => settings.disconnect(id));
             this._thumbnails.destroy();
             this._light.destroy();
         });
@@ -168,7 +170,7 @@ export const ShelfPage = GObject.registerClass({
         for (const filter of FILTERS) {
             const button = new St.Button({
                 style_class: 'isle-segment',
-                child: new St.Icon({gicon: icon(filter.icon), icon_size: 13}),
+                child: new St.Icon({gicon: icon(filter.icon), icon_size: iconSize(13)}),
                 accessible_name: `Only ${filter.name.toLowerCase()}`,
                 can_focus: true,
             });
@@ -179,7 +181,7 @@ export const ShelfPage = GObject.registerClass({
         this._clipboardControls.add_child(filters);
 
         this._search = new St.Entry({style_class: 'isle-entry isle-shelf-field', hint_text: 'Search', can_focus: true, x_expand: true});
-        this._search.set_primary_icon(new St.Icon({gicon: icon('isle-search'), icon_size: 12, style_class: 'isle-shelf-field-icon'}));
+        this._search.set_primary_icon(new St.Icon({gicon: icon('isle-search'), icon_size: iconSize(12), style_class: 'isle-shelf-field-icon'}));
         const text = this._search.clutter_text;
         text.connect('text-changed', () => {
             if (!this._clearingSearch)
@@ -222,7 +224,7 @@ export const ShelfPage = GObject.registerClass({
         });
         bar.add_child(this._filesHint);
         const phone = new St.BoxLayout({style_class: 'isle-shelf-phone-box'});
-        phone.add_child(new St.Icon({gicon: icon('isle-smartphone-symbolic'), icon_size: 13, y_align: Clutter.ActorAlign.CENTER}));
+        phone.add_child(new St.Icon({gicon: icon('isle-smartphone-symbolic'), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER}));
         phone.add_child(label('Phone', 'isle-shelf-phone-label'));
         this._phoneStart = new St.Button({
             style_class: 'isle-pill isle-pill-small isle-shelf-phone',
@@ -579,7 +581,8 @@ export const ShelfPage = GObject.registerClass({
             })]);
         if (this._destroyed || !this.active || this._tab !== 'files')
             return;
-        this._light.land(shown?.color);
+        // A preview still being made (a video's takes a while): the light in its type's colour meanwhile.
+        this._light.land(shown?.color ?? typeColor(Gio.content_type_guess(landed, null)[0]));
         this._setAdded(true);
         this.later('added', ADDED_MS, () => this._setAdded(false));
     }
@@ -599,10 +602,13 @@ export const ShelfPage = GObject.registerClass({
         this.markCold();
     }
 
-    /** Redraws the cards: none while history is off or the screen is shared. */
+    /** Redraws the cards: none while history is off, or while sharing and hiding it is on. */
     _updateClips() {
-        const off = !this._settings.get_boolean('clipboard-history');
-        this._clips.update({off, hidden: Boolean(this._sharing)});
+        this._clips.update(clipsVisibility({
+            history: this._settings.get_boolean('clipboard-history'),
+            sharing: Boolean(this._sharing),
+            hideWhileSharing: this._settings.get_boolean(HIDE_WHILE_SHARING),
+        }));
         const unpinned = (this.daemon.state.clipboard ?? []).some(item => !item.pinned);
         setEnabled(this._clear, unpinned);
     }
@@ -685,6 +691,12 @@ export const ShelfPage = GObject.registerClass({
     }
 
     // Page
+
+    /** Large's taller page: its cards are drawn for it. */
+    onPageHeight(height) {
+        this._clips.large = height > PAGE_HEIGHT;
+        this._refresh('clips');
+    }
 
     /** Redraws the views that changed while closed. */
     _flushStale() {

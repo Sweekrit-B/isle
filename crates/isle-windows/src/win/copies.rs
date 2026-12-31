@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island on every display (Settings → Island → Display → All displays, GNOME's mirror.js): each display has a
-//! copy of the island, its closed island and its alerts as the island shows them; the copy on the island's own
-//! display stays hidden. Only the island itself opens: pointing at a copy brings the island there, in the copy's
-//! place, and once it closes it goes back to the display in use. A copy hides under a full-screen app on its own
-//! display, as the island does on its.
-//!
-//! Each copy is an island of its own (`Island`, never opened) in a window of its own class (so the setup and a
-//! second start, which look for the island's window by its class, never find a copy), kept in step with the
-//! island after each message (`Island::follow`).
-
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow, ScreenToClient,
@@ -25,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, w};
 
 use super::island::Island;
-use super::{App, now, twelve_hour, with_app};
+use super::{App, hours, now, with_app};
 use crate::layout::State;
 use crate::settings::Monitor;
 
@@ -62,8 +52,8 @@ impl App {
             let Some(hwnd) = (unsafe { window() }) else {
                 continue;
             };
-            let twelve = twelve_hour(&self.settings);
-            match Island::new(hwnd, &self.graphics, &self.settings, now(), twelve) {
+            let hours = hours(&self.settings);
+            match Island::new(hwnd, &self.graphics, &self.settings, now(hours), hours) {
                 Ok(mut island) => {
                     island.monitor = Some(monitor);
                     // Hidden until it is known to show (`sync_copies`).

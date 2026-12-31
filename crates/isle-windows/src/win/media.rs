@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What plays, from Windows' own media controls (the ones its volume flyout shows: Spotify, a browser's video, any
-//! player that tells Windows): read on a thread of its own, so a slow player never holds the island up, and
-//! handed to the island with a message when it changes. Play, pause, next, previous and seeking go back the same
-//! way.
-
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -135,6 +130,8 @@ fn run(window: Window, inbox: Receiver<Work>, again: Sender<Work>, (now, players
         Ok(())
     }));
     let mut watched: Option<(GlobalSystemMediaTransportControlsSession, [i64; 3])> = None;
+    // The last song's timeline still told for a new song (see `read`), by when the player said it.
+    let mut stale: Option<i64> = None;
     // The player chosen with the switch, and the one put away with the ×.
     let (mut chosen, mut dismissed): (Option<String>, Option<String>) = (None, None);
     // The one put away is still heard for one thing, its starting to play: that is what brings it back, and no
@@ -229,7 +226,12 @@ fn run(window: Window, inbox: Receiver<Work>, again: Sender<Work>, (now, players
                 // Another player's song is read afresh.
                 let song = song || !same;
                 let read = session.as_ref().and_then(|session| {
-                    read(session, now.lock().ok().and_then(|n| n.clone()), song)
+                    read(
+                        session,
+                        now.lock().ok().and_then(|n| n.clone()),
+                        song,
+                        &mut stale,
+                    )
                 });
                 // Told only of what changed (players say their place often, and it moves on its own anyway).
                 let listed = match players.lock() {
@@ -288,7 +290,7 @@ fn run(window: Window, inbox: Receiver<Work>, again: Sender<Work>, (now, players
 fn app_of(session: &GlobalSystemMediaTransportControlsSession) -> String {
     session
         .SourceAppUserModelId()
-        .map(|id| id.to_string())
+        .map(|id| id.to_string_lossy())
         .unwrap_or_default()
 }
 
@@ -309,11 +311,8 @@ fn has_song(session: &GlobalSystemMediaTransportControlsSession) -> bool {
         .is_ok_and(|title| !title.is_empty())
 }
 
-/// The player to show, and every player with a song (their app ids, the one put away left out: the switch's): the
-/// one chosen with the switch while it is there, else Windows' own choice while it plays, else one playing, else
-/// Windows' choice, else the first. Any player
-/// may be the one shown, one whose song is still coming too (it is watched, so its song is heard as it comes); only the
-/// switch's list wants a song. One put away with the × comes back once it plays again; a chosen one gone is forgotten.
+/// The player to show, and every player with a song (their app ids, the one put away left out: the switch's): the one
+/// chosen with the switch while it is there, else Windows' own choice while it plays, else one playing.
 fn pick(
     manager: &GlobalSystemMediaTransportControlsSessionManager,
     chosen: &mut Option<String>,
@@ -347,56 +346,51 @@ fn pick(
         .filter(|s| has_song(s))
         .map(|s| app_of(s))
         .collect();
-    let current = manager.GetCurrentSession().ok();
+    // Windows' choice, found by its app id: GetCurrentSession hands back another object for the same session than
+    // GetSessions does, so comparing the objects never matches (#136: a paused player kept over the one playing).
+    let current = manager
+        .GetCurrentSession()
+        .ok()
+        .and_then(|current| open.iter().find(|s| app_of(s) == app_of(&current)));
     let picked = chosen
         .as_deref()
         .and_then(|app| open.iter().find(|s| app_of(s) == app))
         // Windows' choice while it plays; one that plays over a choice of Windows' that only sits there (an app
         // left open with nothing on); then Windows' choice, then any.
-        .or_else(|| {
-            current
-                .as_ref()
-                .filter(|current| is_playing(current))
-                .and_then(|current| open.iter().find(|s| *s == &current))
-        })
+        .or_else(|| current.filter(|current| is_playing(current)))
         .or_else(|| open.iter().find(|s| is_playing(s)))
-        .or_else(|| {
-            current
-                .as_ref()
-                .and_then(|current| open.iter().find(|s| *s == &current))
-        })
+        .or(current)
         .or_else(|| open.first())
         .map(|s| (*s).clone());
     (picked, list)
 }
 
-/// The player's song and state now. Its cover is read again when the player said its song's details changed
-/// (`song`: players often give the cover a moment after the title) or there was none yet; otherwise `before`'s is
-/// kept, as players say their place often.
+/// The player's song and state now.
 fn read(
     session: &GlobalSystemMediaTransportControlsSession,
     before: Option<Playing>,
     song: bool,
+    stale: &mut Option<i64>,
 ) -> Option<Playing> {
     let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
     let title = properties
         .Title()
-        .map(|t| crate::media::said(&t.to_string()))
+        .map(|t| crate::media::said(&t.to_string_lossy()))
         .unwrap_or_default();
     if title.is_empty() {
         return None;
     }
     let artist = properties
         .Artist()
-        .map(|t| crate::media::said(&t.to_string()))
+        .map(|t| crate::media::said(&t.to_string_lossy()))
         .unwrap_or_default();
     let album = properties
         .AlbumTitle()
-        .map(|t| crate::media::said(&t.to_string()))
+        .map(|t| crate::media::said(&t.to_string_lossy()))
         .unwrap_or_default();
     let app = session
         .SourceAppUserModelId()
-        .map(|t| t.to_string())
+        .map(|t| t.to_string_lossy())
         .unwrap_or_default();
     let same_song = before
         .as_ref()
@@ -433,16 +427,16 @@ fn read(
     let timeline = session.GetTimelineProperties().ok()?;
     let length_ms = timeline
         .EndTime()
-        .map(|t| t.Duration as f64 / 10_000.0)
+        .map(|t| t.duration as f64 / 10_000.0)
         .unwrap_or(0.0);
     let position_ms = timeline
         .Position()
-        .map(|t| t.Duration as f64 / 10_000.0)
+        .map(|t| t.duration as f64 / 10_000.0)
         .unwrap_or(0.0);
     // The position is as of when the player last said it; on from there to now while it plays.
     let said = timeline
         .LastUpdatedTime()
-        .map(|t| t.UniversalTime)
+        .map(|t| t.universal_time)
         .unwrap_or(0);
     let since_ms = if said > 0 {
         (now_filetime() - said).max(0) as f64 / 10_000.0
@@ -453,6 +447,20 @@ fn read(
         position_ms + since_ms * rate
     } else {
         position_ms
+    };
+    // A player names the next song before it tells that song's timeline (Media Player, paused after a song ended,
+    // never does): the last song's, as long as it stands, is no time of this one's.
+    if before.as_ref().is_some_and(|before| {
+        !same_song && length_ms > 0.0 && (before.length_ms - length_ms).abs() < 1.0
+    }) {
+        *stale = Some(said);
+    } else if *stale != Some(said) {
+        *stale = None;
+    }
+    let (position_ms, length_ms) = if stale.is_some() {
+        (0.0, 0.0)
+    } else {
+        (position_ms, length_ms)
     };
     let song = Song {
         title,
@@ -477,10 +485,8 @@ fn now_filetime() -> i64 {
     (i64::from(time.dwHighDateTime) << 32) | i64::from(time.dwLowDateTime)
 }
 
-/// The player of the song on show brought to the front, as GNOME's cover asks MPRIS to `Raise` it: a packaged app
-/// (its app id has a "!": the Media Player, Spotify from the Store) by its id, which Windows brings forward; a
-/// desktop one (Spotify, a browser) by its own window, the one whose title has the song's in it first (a video's
-/// tab); else by its id as Windows starts it. `app` is the session's app id, `title` the song's.
+/// The player of the song on show brought to the front, as GNOME's cover asks MPRIS to `Raise` it: a packaged app (its
+/// app id has a "!": the Media Player, Spotify from the Store) by its id, which Windows brings forward; a desktop one.
 pub fn raise(app: &str, title: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{
         IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The phone sharing server: isled's (crates/isle-daemon/src/share/server.rs), its routes, answers and limits as
-//! they are, on threads and blocking sockets: one thread takes connections, one per connection answers it (at most
-//! MAX_CONNECTIONS, as the session counts them), one keeps the session's time. A connection that says nothing gives
-//! its place back soon; one a moment past the session's end is cut.
-
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
@@ -24,7 +19,7 @@ use super::session::{
 };
 use crate::shelf::path_from_uri;
 
-const PAGE: &str = include_str!("page.html");
+const PAGE: &str = isle_core::SHARE_PAGE_HTML;
 const COOKIE: &str = "isle";
 /// A connection must say something within this, and its request's head within this.
 const FIRST_BYTE_WITHIN: Duration = Duration::from_secs(3);
@@ -116,9 +111,7 @@ pub fn start<H: Host>(config: Config, host: H) -> io::Result<Arc<Session>> {
     Ok(session)
 }
 
-/// What wakes the thread taking connections as the session ends. On Windows, an event it waits on beside the
-/// listener's own: a connection to itself (as on Linux) can't be made once the network it listened on is gone (Wi-Fi
-/// off), and the port would be held open until Isle quits.
+/// What wakes the thread taking connections as the session ends.
 #[cfg(windows)]
 struct Wake {
     accept: windows::Win32::Networking::WinSock::WSAEVENT,

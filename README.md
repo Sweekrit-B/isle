@@ -12,7 +12,7 @@ your screen.
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![GNOME Shell 46–51](https://img.shields.io/badge/GNOME%20Shell-46%E2%80%9351-4a86cf.svg)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078d4.svg)
+![Windows](https://img.shields.io/badge/Windows-0078d4.svg)
 ![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-orange.svg)
 [![Buy me a coffee](https://img.shields.io/badge/support-buy%20me%20a%20coffee-ffdd00.svg)](https://sociabuzz.com/zickrian/tribe)
 
@@ -23,10 +23,11 @@ your screen.
 </div>
 
 Isle turns the centre of the top bar into a black notch: on Linux as a GNOME
-Shell extension, and on Windows 11 as an app of its own, hanging the same notch
+Shell extension, and on Windows as an app of its own, hanging the same notch
 from the top of the screen. At rest it shows the time and what is going on (a song, a timer, a
 recording, or two of them at once). Rest the pointer on it and it opens with spring physics into a
-small panel with tabs for each page; passing over it on the way elsewhere
+small panel with tabs for each page, starting on Home: a card for each page you use, side by side, the
+song, the timer, the month and more at a glance; passing over it on the way elsewhere
 leaves it closed. Alerts for volume, charging, Caps Lock and notifications
 appear in the same place instead of in the middle of the screen.
 
@@ -36,12 +37,13 @@ appear in the same place instead of in the middle of the screen.
 - [Preview](#preview)
 - [Requirements](#requirements)
 - [Installation](#installation)
-  - [Windows 11](#windows-11)
+  - [Windows](#windows)
 - [Usage](#usage)
 - [Settings](#settings)
 - [Voice assistant](#voice-assistant)
   - [The conversation](#the-conversation)
 - [AI usage](#ai-usage)
+- [System Monitor](#system-monitor)
 - [Resource usage](#resource-usage)
 - [Data & network](#data--network)
 - [Troubleshooting](#troubleshooting)
@@ -61,7 +63,7 @@ appear in the same place instead of in the middle of the screen.
 <table>
 <tr>
 <td width="50%" align="center"><img src="docs/images/fork-rog.webp" alt="The ROG tab: the three performance profiles with the ones asusd uses on AC and on battery, keyboard brightness and charge limit switches, and the GPU mode" width="100%"><br><sub>ROG</sub></td>
-<td width="50%" align="center"><img src="docs/images/fork-system.webp" alt="The System tab: a line over the last minute for CPU, GPU, RAM and battery power, with fan speeds below" width="100%"><br><sub>System</sub></td>
+<td width="50%" align="center"><img src="docs/images/fork-system.webp" alt="The Monitor tab: a line over the last minute for CPU, GPU, RAM and battery power, with fan speeds below" width="100%"><br><sub>Monitor</sub></td>
 </tr>
 <tr>
 <td width="50%" align="center"><img src="docs/images/fork-leds.webp" alt="The LEDs tab with the strip on warm white: a glowing power button, Warm, Neutral and Cool, a warmth slider, brightness and effects" width="100%"><br><sub>LEDs (white)</sub></td>
@@ -76,14 +78,14 @@ appear in the same place instead of in the middle of the screen.
 | Tab | What it shows and changes | Through |
 |---|---|---|
 | **ROG** | Performance profile (tagged with the ones asusd picks on AC and on battery), keyboard brightness, battery charge limit; the GPU mode, shown only, since changing it needs a reboot | `asusctl` (asusd makes the privileged change) |
-| **System** | CPU, GPU, RAM and battery power as lines over the last minute with their values now, fan speeds, and the CoolerControl mode | `/proc`, `/sys`, `nvidia-smi` only while the dGPU is already awake, and CoolerControl's local API |
+| **Monitor** | CPU, GPU, RAM and battery power as lines over the last minute with their values now, fan speeds, and the CoolerControl mode (upstream's own System tab, with meters and network, sits beside it) | `/proc`, `/sys`, `nvidia-smi` only while the dGPU is already awake and Settings → Pages → Monitor Tab → Read the NVIDIA GPU is on, and CoolerControl's local API |
 | **LEDs** | One light at a time: power, colour (presets and hue) or white (warm, neutral, cool and a warmth slider), brightness, the strip's effects (the lamp has Steady only), Sound (the light follows the shape of this computer's music: build-ups, drops and breakdowns), and Disconnect to hand a light to another app; the keyboard's status, shown only | [LED Controller](https://github.com/Sweekrit-B/led-controller)'s local server on `127.0.0.1:8765` |
 | **Sony** | Battery in a ring around the headset's artwork, noise cancelling / ambient / off, ambient level and voice focus, and the equalizer preset with a curve of its bands | [Sony Device Center](https://github.com/Sweekrit-B/sony-device-center)'s `sonyd`, over its Unix socket |
 | **Sound** | Volume and mute, and every sound output (speakers, HDMI, Bluetooth headphones, AirPlay speakers) as a button that makes it the default; **Open app** opens Settings → Sound | GNOME's own mixer, the one Quick Settings uses, so both always agree |
 
 Each tab has an **Open app** button for the full application, and says so plainly when its tool is not running
 instead of failing. The Sound tab needs no tool: it follows GNOME's mixer as it changes instead of polling. Nothing runs as root: privileged changes go through each tool's own daemon. Every read is
-asynchronous, so a slow tool never stalls GNOME Shell. A tab polls only while it is on screen, except the System
+asynchronous, so a slow tool never stalls GNOME Shell. A tab polls only while it is on screen, except the Monitor
 tab, which keeps sampling every 5 s while hidden (2 s while shown) so its lines already hold the last minute when
 the island opens.
 
@@ -108,7 +110,7 @@ the island opens.
 
 3. Set up what each tab talks to (each is optional; a tab without its tool says what is missing):
    - **ROG:** [asusctl](https://gitlab.com/asus-linux/asusctl) with `asusd` running.
-   - **System, cooling modes:** CoolerControl, and an access token with write access (Access Protection → Access
+   - **Monitor, cooling modes:** CoolerControl, and an access token with write access (Access Protection → Access
      Tokens) alone in `~/.config/isle-custom/coolercontrol-token`, mode `0600`.
    - **LEDs:** LED Controller running as its background service (`led-controller.service`, see its README), so the
      lights stay connected without its window. Sound's colours, Delay, the microphone and Spotify are set in LED
@@ -162,8 +164,8 @@ leaves out ports with nothing plugged in, as GNOME's menu does. The rules files 
 
 - **GNOME Shell 46 to 51** (Ubuntu 24.04 to 26.10, Fedora 40 to 45,
   Debian 13, …), on a 64-bit Intel or AMD PC (x86_64). Check with
-  `gnome-shell --version`. Or **Windows 11**, 64-bit: see
-  [Windows 11](#windows-11).
+  `gnome-shell --version`. Or **Windows**, 64-bit: see
+  [Windows](#windows).
 - `curl`, which most systems have (if not: `sudo apt install curl`). Install
   Isle as yourself, not with `sudo`.
 - For the voice assistant (optional): a microphone and
@@ -198,7 +200,7 @@ not appear.
 > look is the same on every desktop: a slim top bar with no colour of its
 > own, and the island as a black notch.
 
-### Windows 11
+### Windows
 
 Download the setup from [the website](https://zickrian.me/isle-site/), or
 `isle-<version>-windows-x64-setup.exe` from the newest
@@ -210,7 +212,8 @@ Windows may warn first: click More info, then Run anyway.
 
 On Windows the assistant answers with Claude Code, Codex or Antigravity, and
 Isle reads every app's notifications from Windows' own list once you turn that
-on. Remove it from Windows' Settings → Apps; it asks before removing your
+on. The Calendar page has Isle's own events; Windows' calendars (Outlook and the accounts in Windows' settings) show
+there too once Isle's releases are signed, as Windows reads them only for a signed app. Remove it from Windows' Settings → Apps; it asks before removing your
 settings. [docs/platforms.md](docs/platforms.md) has what Isle does on Windows,
 how it is built and how to check a setup is Isle's.
 
@@ -302,7 +305,16 @@ cd isle
 | Enter or Esc on the assistant's card | Run or Deny the command it shows |
 
 The island reopens on the page you picked last (for five minutes), or on
-what is live: a call, unseen notifications, music, a running timer. With two
+what is urgent (a call, unseen notifications), else on Home. Click a Home card to open its page; its buttons
+(play, the timer's start, a reminder's tick) work right on the card. Home's cards follow the tabs' order, and the
+island grows as wide as they need, in one row, wrapping into balanced rows only on a display too narrow for them; in the top bar it keeps 8 px clear
+of the bar's own items where it fits beside them, and opens over them where another extension makes a side of the bar too wide.
+Settings → Pages → Home picks which cards show (Notifications, Timer, Reminders and Calendar at first; a card needs its tab
+on). Settings → Island → Icon-only tabs (off by default) leaves the tabs' names out for a clean, simple island with
+many pages on. Shelf has no Home card, Music only
+appears with a track, and Calendar shows the month. Settings → Island → Capture button (off by default) adds a button to the header that
+opens the system screenshot tool. A copied screenshot appears in Shelf when clipboard history is enabled. On GNOME, paste it into the
+assistant with Ctrl+V to attach it; nothing is sent until you submit the request. With two
 music players running, the music page shows the other one's icon to switch
 to it.
 
@@ -312,7 +324,8 @@ alerts, notifications and reminders wait and show once it is gone, and
 a burst of notifications comes as one ("6 new notifications"), each still
 unread in the list. A reminder stays until you are back at the computer.
 While you share or record the screen, alerts leave out what notifications
-say, and the clipboard history stays hidden. If Isle's background service
+say, and the clipboard history stays hidden (Settings → Pages → Clipboard
+can let it show while sharing). If Isle's background service
 stops, a warning shows in the closed island; click it to start it again.
 
 ## Settings
@@ -327,8 +340,11 @@ Click the gear right of the clock in the open island (or Isle's gear in the
     showing through; the island's shape, a notch joined to the top or a pill
     floating free; a standard or large island (Large: the closed island's type and signs a step larger, in a bar 2 px taller; the open island and its pages larger, their type and alerts' too); the closed island inside
     the bar or hanging below it (and how far), with a little space below it
-    inside the bar (on by default).
-  - *Clock:* a 24- or 12-hour clock (or as GNOME's); **Clock in the island**
+    inside the bar (on by default). The whole island follows GNOME's Text Size
+    (Settings → Accessibility), as far as it still fits the display.
+    *Split pills* (off by default, the pill shape only) keeps the first activity
+    and the clock in one pill and gives the next one or two activities a round pill each.
+  - *Clock:* a 24- or 12-hour clock (or as GNOME's), with or without AM/PM, with seconds as the desktop's clock shows them, or always or never (Seconds); **Clock in the island**
     (on by default; off, the closed island keeps its size with nothing in it)
     and the date beside it; the song's title in the island while music plays
     (off by default); **Clock in the top bar** (off by default), an extra clock
@@ -342,27 +358,35 @@ Click the gear right of the clock in the open island (or Isle's gear in the
     only on a click; switching tabs on hover (off by default); auto-hide
     (always, with a top bar that hides, or beside maximized windows; off by
     default) and how long it waits; **Reveal in full screen** (off by default):
-    over a full-screen app, the pointer at the top edge brings the island back
-    until it leaves; privacy dots; with more than one display,
+    over a full-screen app, pushing the pointer up against the top edge brings
+    the island back until it leaves, while the app keeps the top edge for its
+    own toolbar; **Rest as** (out of sight by default, or a small tab at the
+    top edge that brings the island back when you point at it) for the island
+    auto-hide hides; privacy dots; with more than one display,
     the island on the main one, the one you are using, or all of them.
-- **Pages:** the open island's tabs (Music, Notifications, Timer, Reminders,
-  Shelf, Calendar, Apps, Devices, AI Usage) and whether it has the AI assistant
+- **Pages:** the open island's tabs (Home, Music, Notifications, Timer, Reminders,
+  Shelf, Calendar, Apps, Devices, AI Usage, System Monitor) and whether it has the AI assistant
   at all. Each tab has a switch to hide it and **arrows to move it left or
   right**; the open island follows at once, and Ctrl+1–9 and Ctrl+Tab go by
   your order. **Reset Order** puts Isle's own order back. Then a shortcut of
   your own for each page (none at first) and what Super+V opens (the Calendar
   or the clipboard history); the timer's session and break lengths, and Do Not
-  Disturb while focusing; the clipboard history on or off, clearing it, and
-  apps whose copies are never kept (password managers are on the list from the
-  start); clearing app usage; world clocks, and their cities.
+  Disturb while focusing; the clipboard history on or off, hiding it while
+  you share the screen, clearing it, and apps whose copies are never kept
+  (password managers are on the list from the start); clearing app usage;
+  which numbers the System Monitor shows and how often it samples them; world
+  clocks, and their cities.
 - **Alerts:** apps' notifications in the island (or GNOME's own banners
-  instead), over full-screen apps too (off by default); volume and brightness;
+  instead), how long each stays (4 to 8 seconds; 4 by default, as GNOME's
+  banner), over full-screen apps too (off by default), and a taller
+  Notifications page to show more at once (on by default), only as tall as its
+  notifications need (on by default); volume and brightness;
   charging, network, Bluetooth, a Bluetooth device's low battery and Caps Lock,
   each on its own; new songs; lyrics online, and from
   NetEase too when LRCLIB has none (off by default); the seekbar waving with the
   music (off by default; needs [cava](https://github.com/karlstav/cava)
-  installed, and runs it only while the player is open and a song plays); a reminder before calendar
-  events, and how many minutes before; sounds; calls in the island, and the
+  installed, and runs it only while the player is open and a song plays); calendar
+  alerts as each event starts and up to 60 minutes before (5 by default, 0 for the start only); sounds; calls in the island, and the
   live preview of the call; and under **AI Agents**, a switch for each of
   Claude Code and Codex that is installed (on by default). Alerts other than a
   low battery are not shown while Do Not Disturb is on.
@@ -372,7 +396,7 @@ Click the gear right of the clock in the open island (or Isle's gear in the
   language, and whether it may use the text you selected (off by default) or
   read your notifications; how long a quiet conversation is kept, and clearing
   it now.
-- **AI Usage:** on or off, which plans to show (Antigravity off by default), their order on the Usage page
+- **AI Usage:** on or off, which plans to show (Antigravity off by default; OpenCode and Qwen Code when isled finds them), their order on the Usage page
   (arrows and Reset Order), one at a time or all at once, and when to warn.
 - **About:** the version and whether it is up to date (with how to update, and
   the switch for asking GitHub once a day), help, a bug report to copy
@@ -440,7 +464,7 @@ after 10 minutes, and a command is stopped after 30.
    | [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `curl -fsSL https://claude.ai/install.sh \| bash` (or `npm i -g @anthropic-ai/claude-code`) | run `claude` | Uses your Claude plan; Sonnet by default; Haiku is the fastest but follows the request's language and tools less reliably |
    | [Codex](https://github.com/openai/codex) (ChatGPT) | `npm i -g @openai/codex` | `codex login` | How Isle uses ChatGPT: your ChatGPT plan (Free works too, with lower limits), with the model your Codex uses |
    | [Grok](https://x.ai/build) | `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login` | Uses your Grok plan (Free works too); Isle runs it in its own folder, kept to answering |
-   | [opencode](https://opencode.ai) | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` | Uses the providers you signed in to in opencode (your own API keys or subscriptions), with the model your opencode uses; Isle runs it in its own folders with every tool but web search turned off. No usage page: the providers bill you directly |
+   | [opencode](https://opencode.ai) | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` | Uses the providers you signed in to in opencode (your own API keys or subscriptions), with the model your opencode uses. Isle runs it in its own folders with every tool but web search turned off. The Usage page supports OpenCode Go |
    | [Pi](https://pi.dev) | `npm i -g @earendil-works/pi-coding-agent` | run `pi`, then `/login` (or an API key such as `ANTHROPIC_API_KEY`) | Uses the providers you signed in to in Pi, with the model your Pi uses; Isle runs it with no tools, extensions, skills or context files of yours, its conversations in a folder of its own. It does not search the web. Signed in to ChatGPT in Pi, only the models that account can use are offered (as Codex lists them). No usage page: the providers bill you directly |
    | [Antigravity](https://antigravity.google) | its installer | run `agy` | Its terms bar third-party tools from the service; Isle only runs the official `agy`, at your own risk |
 
@@ -554,6 +578,15 @@ asked only when you open the Usage page and at most every 30 minutes: one
 card for each of its limits (Gemini, Claude and GPT, Argon), showing what is
 used, where agy shows what is left.
 
+**OpenCode** shows the 5-hour, weekly and monthly Go limits, including Go Plus and Go Teams.
+It uses the local OpenCode 2 CLI and Console sign-in, or the [Go usage API](https://opencode.ai/docs/console/go/#usage)
+with a saved Go API key. **Qwen Code** shows supported Alibaba Cloud Token Plan and Coding Plan
+quotas through the [Bailian CLI](https://help.aliyun.com/en/model-studio/cli/usage-quota).
+Sign in to that CLI with `bl auth login --oauth --console-site international` for an
+international plan, or `bl auth login --oauth` for a China plan: that sign-in renews itself,
+where one with `--console` runs out after a day and has to be made again.
+Each provider has its own switch under **Settings → AI Usage**.
+
 **AI agents.** Isle connects to Claude Code and Codex when it finds them,
 also when you install one later, and says so once. It adds its hooks to
 `~/.claude/settings.json` (PermissionRequest, Notification and Stop) and to
@@ -593,16 +626,30 @@ GNOME 46 (version 1.0.0):
 
 Animations run on the display's frame clock only while a spring moves and
 stop when it settles: closed and idle, Isle draws no frames at all, and over 40
-openings, page changes, lyrics and alerts 99.8% of frames came in time for 60 Hz. The clock wakes once a minute, lyrics exactly when the
+openings, page changes, lyrics and alerts 99.8% of frames came in time for 60 Hz. The clock wakes once a minute (once a second while it shows seconds), lyrics exactly when the
 next line starts, and pages only tick while they are open; only while the
-music page shows does Isle ask the player where it is, once a second.
+music page (or Home's music card) shows does Isle ask the player where it is, once a second. Home asks for
+nothing while the island is closed.
 
 On Windows 11 (version 1.8.0, measured in a virtual machine), Isle takes about
 15 MB of its own memory at rest and under 0.2% of one core; its program is
-4.4 MB, with speech recognition (`isle-whisper.exe`) beside it. The call preview
+4.4 MB (the assistant there is typed to: no speech recognition). The call preview
 reuses the window's picture already on the graphics card, so it costs about
 nothing, and only exists while the Call page is open; Isle never opens the
 camera or the microphone itself.
+
+## Calendar on GNOME
+
+Pick a day to see its events. Type a title, and use **Time** to set a start and end (HH:MM) or All day;
+without a time the event is all day. Choose the pencil on an event's row to update an Isle event or a
+non-repeating event on a connected calendar you can edit. For multi-day events,
+the editor can change the title. In Isle's alert settings, set **Minutes before
+an event** to 0 for a start-time alert only.
+
+Use **Accounts** in the Calendar header to open GNOME Online Accounts.
+Add a Google account and enable its Calendar service. GNOME syncs the account,
+and its events appear alongside Isle's local events. To disconnect it, open
+Online Accounts again and turn off Calendar for that account or remove the account.
 
 ## Data & network
 
@@ -652,9 +699,10 @@ with firewalld on a zone that blocks them (Fedora Workstation's own does not),
 `sudo firewall-cmd --permanent --add-port=47830-47839/tcp && sudo firewall-cmd --reload`.
 Isle never changes the firewall itself, and listens only while you share.
 
-**Another extension covers the island.** Extensions that restyle or move the
-top bar (Dash to Panel, Hide Top Bar, other islands) can get in the way;
-turn them off in the Extensions app.
+**Another extension covers the island.** Isle fits beside extensions that
+resize, move, hide or fill the top bar (Just Perfection, Dash to Panel, Hide
+Top Bar, Vitals); another island can still get in the way: turn it off in the
+Extensions app.
 
 **The voice assistant does not answer.** Run `~/.local/bin/isled --doctor`: it says what
 is missing (speech recognition, an AI, or its sign-in) and what to run.
@@ -665,6 +713,15 @@ data. Please [open an issue](../../issues) and paste it there.
 
 With a .deb, .rpm or AUR package, Isle's commands are in `/usr/bin`: run
 them by name alone (`isled --doctor`, `isled --report`).
+
+## System Monitor
+
+Open **System** in the island to see CPU load, GPU utilization when the driver exposes it,
+RAM use and download and upload speeds. Isle samples while the page is open (or Home, whose card shows CPU and
+memory).
+It is off until you turn **System Monitor** on under **Settings → Pages**, where you can also move its tab.
+The **System Monitor** group on the same settings page controls the individual metrics
+and the refresh interval from 1 to 10 seconds.
 
 ## Uninstalling
 
@@ -711,7 +768,7 @@ else lives in Rust behind a D-Bus API.
 | `crates/isle-daemon` | `isled`, the D-Bus service; `src/assistant` is the voice assistant (speech, the three AIs, the agent loop, its tools), `src/usage.rs` the AI usage, `src/agents` the AI agents' hooks, `src/meeting.rs` meeting links, `src/updates.rs` the look for new versions, and `src/caller.rs` who may call what. |
 | `crates/isle-shelf` | `isle-shelf`, the files tray's drag-and-drop window. |
 | `crates/isle-whisper` | `isle-whisper`, the voice assistant's speech recognition: whisper.cpp, on the GPU through Vulkan or on the processor. |
-| `crates/isle-windows` | Isle for Windows 11: the island drawn by Windows' own compositor. Its platform-free parts are tested on Linux too. |
+| `crates/isle-windows` | Isle for Windows: the island drawn by Windows' own compositor. Its platform-free parts are tested on Linux too. |
 | `gnome-extension` | The GNOME Shell extension; `src/actionRules.js` holds the assistant's rules that need no GNOME, so they are tested anywhere. |
 | `tests/extension` | Tests of the extension's GNOME-free parts (`node --test`, and `gjs -m` for those that use GLib). |
 | `data` | systemd and D-Bus activation files, and the Inter typeface. |
@@ -769,18 +826,22 @@ for more details.
 
 The bundled [Inter](https://rsms.me/inter/) typeface (`data/fonts`) is under
 the [SIL Open Font License 1.1](data/fonts/Inter-LICENSE.txt). Lyrics come
-from [LRCLIB](https://lrclib.net). The Claude and OpenAI logos on the AI usage page
+from [LRCLIB](https://lrclib.net). The Claude, OpenAI, OpenCode and Qwen logos on the AI usage page
 come from [Simple Icons](https://simpleicons.org) (CC0); they are trademarks of
-Anthropic and OpenAI, shown only to name their plans. The assistant's face
+Anthropic, OpenAI, Anomaly and Alibaba Cloud, shown only to name their plans. The assistant's face
 takes its expressions from [bloub](https://github.com/jeremy-prt/bloub) by
 Jérémy Perret, under the MIT License
 ([notice](gnome-extension/NOTICE-bloub.txt)); its object shapes (a cat, a
 rocket, a mug and more) take their outlines from
 [open-bot-avatar](https://github.com/DominikScholz/open-bot-avatar) by Dominik
 Scholz, under the MIT License
-([notice](gnome-extension/NOTICE-open-bot-avatar.txt)). The calendar icon takes its shape
-from [Lucide](https://lucide.dev)'s "calendar-days", under the ISC License
-([notice](gnome-extension/NOTICE-lucide.txt)).
+([notice](gnome-extension/NOTICE-open-bot-avatar.txt)). The island's icons are
+[Hairline Icons](https://hairlineui.com/icons) by Hairline UI, under the MIT License
+([notice](gnome-extension/NOTICE-hairline-icons.txt)), drawn as filled outlines so GNOME's symbolic colours
+and Windows' Direct2D draw them alike; the volume levels, stop, record, Shelf and the AI logos are Isle's own,
+and the calendar and the assistant's sparkle take their shapes from [Lucide](https://lucide.dev)'s "calendar-days"
+and "astroid", under the ISC License ([notice](gnome-extension/NOTICE-lucide.txt)). The Windows installer carries
+the same notices.
 
 The demo video shows "Clouds" by Tibor Mokanszki from the Ubuntu 24.04
 wallpapers, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);

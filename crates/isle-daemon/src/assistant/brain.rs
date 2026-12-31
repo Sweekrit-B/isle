@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The assistant's "brain": whichever AI CLI the user has and picked (agy, Claude Code, Codex, Grok, opencode
-//! or Pi), behind one face. Each runs with the user's own sign-in, kept to answering; isled runs the tools and actions itself.
-
 use std::path::{Path, PathBuf};
 
 use tokio::sync::mpsc::UnboundedSender;
@@ -43,11 +40,10 @@ impl Installed for Provider {
             .find(|path| path.is_file())
     }
 
-    /// Whether the user signed in to it, as far as its sign-in file tells.
+    /// Whether the user signed in to it, as far as its sign-in file (or for agy, the keyring) tells.
     fn signed_in(self) -> bool {
-        let home = dirs::home_dir().unwrap_or_default();
         match self {
-            Provider::Agy => agy::signed_in_at(&home),
+            Provider::Agy => agy::signed_in(),
             Provider::Claude => super::claude::signed_in(),
             Provider::Codex => {
                 super::codex::user_auth().exists()
@@ -232,16 +228,17 @@ impl Brain {
     pub async fn ask(
         &mut self,
         prompt: &str,
+        images: &[PathBuf],
         activity: Option<&UnboundedSender<String>>,
         draft: Option<&UnboundedSender<String>>,
     ) -> anyhow::Result<Answer> {
         match self {
-            Brain::Agy(agy) => agy.ask(prompt, activity).await,
-            Brain::Claude(claude) => claude.ask(prompt, activity, draft).await,
-            Brain::Codex(codex) => codex.ask(prompt, activity, draft).await,
-            Brain::Grok(grok) => grok.ask(prompt, activity, draft).await,
-            Brain::Opencode(opencode) => opencode.ask(prompt, activity).await,
-            Brain::Pi(pi) => pi.ask(prompt, draft).await,
+            Brain::Agy(agy) => agy.ask(prompt, images, activity).await,
+            Brain::Claude(claude) => claude.ask(prompt, images, activity, draft).await,
+            Brain::Codex(codex) => codex.ask(prompt, images, activity, draft).await,
+            Brain::Grok(grok) => grok.ask(prompt, images, activity, draft).await,
+            Brain::Opencode(opencode) => opencode.ask(prompt, images, activity).await,
+            Brain::Pi(pi) => pi.ask(prompt, images, draft).await,
         }
     }
 

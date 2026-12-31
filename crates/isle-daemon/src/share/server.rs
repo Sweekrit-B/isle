@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! Phone sharing's web server, only while sharing: the page, the shelf's files by id, and files sent in.
-//! Everything under `/<token>/`; anything else, a wrong token included, is a plain 404.
-
 use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -25,7 +22,7 @@ use super::session::{
 use crate::uri;
 
 /// The page, with `{{NONCE}}` for its script and style.
-const PAGE: &str = include_str!("page.html");
+const PAGE: &str = isle_core::SHARE_PAGE_HTML;
 const COOKIE: &str = "isle";
 /// A connection must start its request within this, and send all its head within `HEAD_WITHIN`.
 const FIRST_BYTE_WITHIN: Duration = Duration::from_secs(3);

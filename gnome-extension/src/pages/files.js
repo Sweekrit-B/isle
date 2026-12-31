@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The shelf's Files tab. The `isle-shelf` helper draws it over this view for drag and
-// drop; both look the same tile for tile, so the hand-over cannot be seen. The names are only ever drawn here.
-
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -12,7 +9,7 @@ import Gio from 'gi://Gio';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {VERTICAL, onUiScale, px, uiScale} from '../compat.js';
+import {VERTICAL, doubleClickTime, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import {isShelfCopy} from '../downloads.js';
 import {Lines, Picture, icon, iconButton, label} from '../widgets.js';
 
@@ -114,7 +111,7 @@ export const FilesView = GObject.registerClass({
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._empty.add_child(new St.Icon({gicon: icon('isle-shelf'), icon_size: 24, style_class: 'isle-empty-icon', x_align: Clutter.ActorAlign.CENTER}));
+        this._empty.add_child(new St.Icon({gicon: icon('isle-shelf'), icon_size: iconSize(24), style_class: 'isle-empty-icon', x_align: Clutter.ActorAlign.CENTER}));
         this._emptyTitle = label('', 'isle-empty-title', {x_align: Clutter.ActorAlign.CENTER});
         this._emptyHint = label('', 'isle-empty-hint', {x_align: Clutter.ActorAlign.CENTER});
         this._empty.add_child(this._emptyTitle);
@@ -264,8 +261,7 @@ export const FilesView = GObject.registerClass({
         this._tiles.visible = items.length > 0;
         this._empty.visible = items.length === 0;
         // Under the helper's window each tile's picture and × stay laid out but unseen (hidden, the tab would shrink
-        // and the window go, blinking): the window draws them. The names are only ever drawn here, as the empty
-        // shelf's words: GTK breaks and draws text its own way, and a name changing as the window came in blinked.
+        // and the window go, blinking): the window draws them.
         for (const tile of this._tileFor.values())
             tile._frame.opacity = this._helperActive ? 0 : 255;
         this._updateEmptyText();
@@ -323,14 +319,14 @@ export const FilesView = GObject.registerClass({
         const preview = new St.Bin({style_class: 'isle-shelf-preview', width: px(PREVIEW_SIZE), height: px(PREVIEW_SIZE)});
         // A plain file icon until the file's own one is known (or for good,
         // if the file is gone).
-        preview.child = new St.Icon({gicon: icon('isle-file'), icon_size: ICON_SIZE * 0.6, opacity: 160});
+        preview.child = new St.Icon({gicon: icon('isle-file'), icon_size: iconSize(ICON_SIZE * 0.6), opacity: 160});
 
         const copied = new St.Bin({
             style_class: 'isle-shelf-copied',
             width: px(PREVIEW_SIZE),
             height: px(PREVIEW_SIZE),
             opacity: 0,
-            child: new St.Icon({gicon: icon('isle-check-symbolic'), icon_size: 18}),
+            child: new St.Icon({gicon: icon('isle-check-symbolic'), icon_size: iconSize(18)}),
         });
         const remove = iconButton('isle-close-symbolic', 'isle-shelf-remove',
             () => this._daemon.call('shelf', 'Remove', item.uri), {size: 10, accessibleName: 'Remove from the shelf'});
@@ -374,7 +370,7 @@ export const FilesView = GObject.registerClass({
                     preview.child = null;
                 }
             } else if (shown.gicon) {
-                preview.child = new St.Icon({gicon: shown.gicon, icon_size: ICON_SIZE});
+                preview.child = new St.Icon({gicon: shown.gicon, icon_size: iconSize(ICON_SIZE)});
             }
         });
         return tile;
@@ -413,8 +409,6 @@ export const FilesView = GObject.registerClass({
         // Measured in the label's own font, known once styled.
         text.connect_after('style-changed', () => (text.text = splitAtExtension(text, name, px(NAME_WIDTH))));
         // Two lines' room, a shorter name in its middle, as the helper's (crates/isle-shelf).
-        // The label is given its lines' height whole: on GNOME 50 and later it measures one, and a long name showed on
-        // one line here but two in the helper's window.
         const lines = new St.Widget({style_class: 'isle-shelf-name-lines', layout_manager: new Clutter.BinLayout()});
         lines.add_child(new Lines(text, 2, {x_expand: false, x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER}));
@@ -436,7 +430,7 @@ export const FilesView = GObject.registerClass({
     _onClicked(item, copied) {
         const now = GLib.get_monotonic_time() / 1000;
         const double = this._lastClick.uri === item.uri &&
-            now - this._lastClick.at < Clutter.Settings.get_default().double_click_time;
+            now - this._lastClick.at < doubleClickTime();
         this._lastClick = {uri: double ? null : item.uri, at: now};
         if (double) {
             Gio.AppInfo.launch_default_for_uri_async(item.uri, global.create_app_launch_context(0, -1), null, null);

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// How clipboard cards show thumbnails: `node --experimental-default-type=module --test tests/extension/*.test.js`.
-
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {thumbSize} from '../../gnome-extension/src/clipRules.js';
+import {LARGE_PICTURE, clipsVisibility, thumbSize} from '../../gnome-extension/src/clipRules.js';
 
 test('a full thumbnail covers the card at 1× and 2×', () => {
     assert.equal(thumbSize(272, 216, 1), 'cover');
@@ -41,4 +39,28 @@ test('a small icon stays its own size', () => {
 test("an older isled's thumbnail covers, as before", () => {
     assert.equal(thumbSize(undefined, undefined, 2), 'cover');
     assert.equal(thumbSize(null, null, 1), 'cover');
+});
+
+test("Large's thumbnail covers its taller card at 1× and 2×", () => {
+    assert.equal(thumbSize(332, 324, 1, LARGE_PICTURE), 'cover');
+    assert.equal(thumbSize(332, 324, 2, LARGE_PICTURE), 'cover');
+    // 300×80 is kept whole: its own pixels on Large's card too.
+    assert.equal(thumbSize(300, 80, 2, LARGE_PICTURE), '150px');
+});
+
+test("the card's thumbnail stands in on Large's card without being blown up", () => {
+    // Until isled has made Large's: enough for 1×, at its own pixels at 2×.
+    assert.equal(thumbSize(272, 216, 1, LARGE_PICTURE), 'cover');
+    assert.equal(thumbSize(272, 216, 2, LARGE_PICTURE), '136px');
+});
+
+test('sharing the screen hides the history unless Settings lets it show', () => {
+    assert.deepEqual(clipsVisibility({history: true, sharing: false, hideWhileSharing: true}), {off: false, hidden: false});
+    assert.deepEqual(clipsVisibility({history: true, sharing: true, hideWhileSharing: true}), {off: false, hidden: true});
+    assert.deepEqual(clipsVisibility({history: true, sharing: true, hideWhileSharing: false}), {off: false, hidden: false});
+});
+
+test('history off stays off, sharing or not', () => {
+    assert.deepEqual(clipsVisibility({history: false, sharing: false, hideWhileSharing: true}), {off: true, hidden: false});
+    assert.deepEqual(clipsVisibility({history: false, sharing: true, hideWhileSharing: false}), {off: true, hidden: false});
 });

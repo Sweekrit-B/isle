@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The island's 'aura' light, as gnome-extension/src/glow.js's `paintRim` draws it: light rising from the island's
-//! edge, brightest along the bottom and gone by the top of the sides, its colours flowing round, with two brighter
-//! streaks passing each other. GNOME draws it with a shader on the island and with Cairo in Settings; here Direct2D
-//! draws the Cairo version, the island's shape keeping it inside.
-
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
 };
@@ -22,9 +17,8 @@ use windows_numerics::{Matrix3x2, Vector2};
 /// Stops in each flowing gradient (STOPS), and how fast the colours flow round (FLOW_SPEED, widths a second).
 const STOPS: usize = 24;
 const FLOW_SPEED: f64 = 0.12;
-/// Where the rising mask bends, and how strong it is there (RISE_KNEE, RISE_AT_KNEE).
+/// Where the rising mask bends (RISE_KNEE).
 const RISE_KNEE: f32 = 0.55;
-const RISE_AT_KNEE: f32 = 0.35;
 
 /// The box the light rises in, in pixels: its sides, its top (below a pill's gap), its bottom corners' radius, and
 /// its bottom.
@@ -43,15 +37,14 @@ struct Flow {
     streaks: Option<f64>,
 }
 
-/// Paints the light in `colors` at `time` (s) and `level` (0..1, how swollen), faded to `strength`; `glass` keeps it
-/// to the edge, as on GNOME's glass; `scale` is the display's.
+/// Paints the light in `colors` at `time` (s) and `level` (0..1, how swollen), `bloom` (0..1) of a burst up through the
+/// shape, faded to `strength`; `glass` keeps it to the edge, as on GNOME's glass; `scale` is the display's.
 #[allow(clippy::too_many_arguments)]
 pub fn paint(
     context: &ID2D1DeviceContext5,
     shape: &Box,
     colors: &[[f64; 3]; 3],
-    time: f64,
-    level: f64,
+    (time, level, bloom): (f64, f64, f64),
     strength: f64,
     glass: bool,
     scale: f64,
@@ -62,9 +55,11 @@ pub fn paint(
     // On glass the light keeps to the edge: a haze a touch fuller, a brighter rim, finer steps, and each colour lit
     // by its own lightness so stacked light never burns to white (`rim`).
     let (mist, bright, steps) = if glass { (1.05, 1.3, 6) } else { (1.0, 1.0, 3) };
-    let stroke = (22.0 + 16.0 * level) * scale;
+    let reach = (shape.height - shape.top).max(0.0);
+    let rest = (52.0 * scale).min(reach * 0.5) * (0.75 + 0.5 * level);
+    let (wider, rise, fuller, brighter) = crate::aura::bloomed(bloom, reach, rest);
+    let stroke = (22.0 + 16.0 * level) * scale * wider;
     let line = 2.5 * scale;
-    let rise = (52.0 * scale).min((shape.height - shape.top).max(0.0) * 0.5) * (0.75 + 0.5 * level);
     let flows = [
         Flow {
             time,
@@ -73,12 +68,12 @@ pub fn paint(
         },
         Flow {
             time: time * 0.8 + 2.0,
-            alpha: (0.32 + 0.24 * level) * strength * mist,
+            alpha: ((0.32 + 0.24 * level) * fuller * strength * mist).min(1.0),
             streaks: Some(time),
         },
         Flow {
             time: time * 1.4,
-            alpha: ((0.46 + 0.3 * level) * strength * bright).min(1.0),
+            alpha: ((0.46 + 0.3 * level + brighter) * strength * bright).min(1.0),
             streaks: Some(time + 3.0),
         },
     ];
@@ -88,7 +83,11 @@ pub fn paint(
             context,
             shape.top,
             shape.height,
-            &[(0.0, 0.0), (RISE_KNEE, RISE_AT_KNEE), (1.0, 1.0)],
+            &[
+                (0.0, 0.0),
+                (RISE_KNEE, crate::aura::knee(bloom) as f32),
+                (1.0, 1.0),
+            ],
         )?;
         let rising: ID2D1Brush = rising.cast()?;
         // Rising from the bottom: gone by the top of the sides.
@@ -150,8 +149,8 @@ pub fn paint(
 /// The light's path: up both sides and along the bottom, round its corners (`traceSides`).
 fn sides(context: &ID2D1DeviceContext5, shape: &Box) -> Result<ID2D1PathGeometry> {
     let point = |x: f64, y: f64| Vector2 {
-        X: x as f32,
-        Y: y as f32,
+        x: x as f32,
+        y: y as f32,
     };
     let r = shape
         .radius
@@ -209,12 +208,12 @@ fn vertical(
         context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: 0.0,
-                    Y: top as f32,
+                    x: 0.0,
+                    y: top as f32,
                 },
                 endPoint: Vector2 {
-                    X: 0.0,
-                    Y: bottom as f32,
+                    x: 0.0,
+                    y: bottom as f32,
                 },
             },
             None,
@@ -295,12 +294,12 @@ fn flow(
         context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: shape.left as f32,
-                    Y: 0.0,
+                    x: shape.left as f32,
+                    y: 0.0,
                 },
                 endPoint: Vector2 {
-                    X: shape.right as f32,
-                    Y: 0.0,
+                    x: shape.right as f32,
+                    y: 0.0,
                 },
             },
             None,

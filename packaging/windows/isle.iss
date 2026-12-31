@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 ; Copyright (C) 2026 zickrian
 ;
-; Isle for Windows 11's setup (Inno Setup 6.6 or newer): for you alone, no administrator, in your own programs
+; Isle for Windows' setup (Inno Setup 6.6 or newer): for you alone, no administrator, in your own programs
 ; folder; a Start menu entry, Isle in Settings → Apps → Installed apps, and Isle in your sign-in's Run list if you
 ; want it. In a signed release, beside isle.exe goes Isle's identity package (Isle-identity.msix, signed with it, and
 ; the pictures its manifest names), which Isle registers as it starts so Windows lets it read notifications and
@@ -13,8 +13,7 @@
 ;
 ; Built by the release workflow:
 ;   iscc /DVersion=<version> /DSource=<folder with isle.exe> isle.iss
-; with /DIdentity=<Isle-identity.msix> when the release is signed (Windows registers no unsigned one),
-; and, for the assistant's speech, /DWhisper=<isle-whisper.exe> (without it, the assistant says it isn't installed);
+; with /DIdentity=<Isle-identity.msix> when the release is signed (Windows registers no unsigned one);
 ; signed with /DSign and a sign tool named "isle" (/Sisle=<command> $f): the uninstaller and the setup both.
 
 #ifndef Version
@@ -53,18 +52,20 @@ PrivilegesRequired=lowest
 ; x64 only (Isle isn't built for Arm yet; Windows on Arm runs it as x64).
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Windows 11 (build 22000) and newer; on older Windows, Setup says so ([Messages]) and stops.
-MinVersion=10.0.22000
+; Windows 10 from version 2004 (build 19041) and Windows 11; on older Windows, Setup says so ([Messages]) and stops.
+MinVersion=10.0.19041
 ; One setup at a time.
 SetupMutex=IsleSetup.zickrian
 ; Isle is closed in PrepareToInstall below, not with AppMutex: its message can't be answered in a quiet update and
-; comes before Setup could close Isle itself. What still holds a file then (an AI's hook waiting on Isle, its speech
-; recognizer) is closed by Windows' Restart Manager, ended if it doesn't close. Isle is started again by [Run].
+; comes before Setup could close Isle itself. What still holds a file then (an AI's hook waiting on Isle)
+; is closed by Windows' Restart Manager, ended if it doesn't close. Isle is started again by [Run].
 CloseApplications=force
 RestartApplications=no
 OutputDir=.
 OutputBaseFilename=isle-{#Version}-windows-x64-setup
-Compression=lzma2/max
+Compression=lzma2/ultra64
+LZMAUseSeparateProcess=yes
+LZMADictionarySize=65536
 SolidCompression=yes
 ; Windows 11's look, light or dark as Windows is.
 WizardStyle=modern dynamic
@@ -92,7 +93,7 @@ SignTool=isle
 #endif
 
 [Messages]
-WinVersionTooLowError=Isle needs Windows 11.
+WinVersionTooLowError=Isle needs Windows 10 (version 2004 or newer) or Windows 11.
 WizardInfoBefore=License
 InfoBeforeLabel=Isle is free software: you may use, share and change it under the GNU General Public License, version 3 or later.
 InfoBeforeClickLabel=There is nothing to accept. Click Next to go on.
@@ -111,16 +112,20 @@ Source: "{#Source}\isle.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Identity}"; DestDir: "{app}"; DestName: "Isle-identity.msix"; Flags: ignoreversion
 Source: "identity\Assets\*.png"; DestDir: "{app}\Assets"; Flags: ignoreversion
 #endif
-#ifdef Whisper
-; Speech to text for the assistant, beside isle.exe (crates/isle-whisper).
-Source: "{#Whisper}"; DestDir: "{app}"; DestName: "isle-whisper.exe"; Flags: ignoreversion
-#endif
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; The notices of what isle.exe carries of others': the icons (Hairline Icons, the calendar's and the sparkle's
+; Lucide shapes) and the assistant's face (bloub's expressions, open-bot-avatar's objects).
+Source: "..\..\gnome-extension\NOTICE-hairline-icons.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\gnome-extension\NOTICE-lucide.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\gnome-extension\NOTICE-bloub.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\gnome-extension\NOTICE-open-bot-avatar.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; From before Isle on Windows was set in Windows' own type: the licence of a font it no longer carries.
 Type: files; Name: "{app}\Inter-LICENSE.txt"
+; From when the assistant on Windows listened (to Isle 1.8.2): its speech to text and the model it downloaded.
+Type: files; Name: "{app}\isle-whisper.exe"
+Type: filesandordirs; Name: "{localappdata}\Isle\models"
 
 [Icons]
 Name: "{userprograms}\Isle"; Filename: "{app}\isle.exe"; Comment: "The island at the top of the screen"
@@ -281,8 +286,12 @@ begin
       Log('Isle did not close: ending it.');
       Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /PID ' + IntToStr(Pid), '', SW_HIDE, ewWaitUntilTerminated, Code);
     end;
+    { Its window gone, it is ending, and an ending process can't be ended sooner: Isle 1.8.2, once its assistant
+      had been opened, took 7 to 28 s to end on a busy PC. Waited for, rather than the update given up. }
+    Result := IsleGone(60000);
+    Exit;
   end;
-  { Starting (its window not made yet) or ending: a moment more. }
+  { Starting (its window not made yet): a moment more. }
   Result := IsleGone(5000);
 end;
 
@@ -334,7 +343,7 @@ begin
       RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey, 'Isle');
     { Kept unless you say otherwise (and always when uninstalled quietly): installed again, Isle is as it was. }
     if SuppressibleMsgBox('Remove your Isle settings, reminders and events, and what Isle keeps on this computer ' +
-      '(clipboard history, lyrics, speech models) too?' + #13#10#13#10 + 'Choose No to find them as they were ' +
+      '(clipboard history, lyrics) too?' + #13#10#13#10 + 'Choose No to find them as they were ' +
       'if you install Isle again.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     begin
       DelTree(ExpandConstant('{userappdata}\Isle'), True, True, True);

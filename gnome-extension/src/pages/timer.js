@@ -1,33 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The Pomodoro timer, the Timer page. See docs/product-spec.md.
-
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {timerColor} from '../compact.js';
-import {VERTICAL, onUiScale, px} from '../compat.js';
+import {VERTICAL, iconSize, onUiScale, px} from '../compat.js';
 import * as Format from '../format.js';
 import {LENGTHS, SWITCHES, canStep, heldNow, stepped, typedMinutes} from '../timerRules.js';
 import {Ring, icon, iconButton, label, setEnabled, underGear} from '../widgets.js';
 import {PAGE_HEIGHT} from '../expanded.js';
 import {Page} from './page.js';
 
-/** The phase's name inside the ring, under the time. */
-const PHASES = {
+/** The phase's name inside the ring, under the time (Home's card says it too). */
+export const PHASES = {
     idle: 'Focus',
     focus: 'Focus',
     short_break: 'Break',
     long_break: 'Long break',
 };
 const RING_SIZE = 104;
+
+/** The time left in `state`, in ms; counted locally from `ends_at_ms` while running. */
+export function remainingMs(state) {
+    return state.running ? Math.max(0, state.ends_at_ms - Format.nowMs()) : state.remaining_ms;
+}
 /** Reset and Start, at the right, in a slot as wide as both with "Resume" (CSS px): Reset appearing moves nothing;
  * the steppers sit midway between the ring and Start as it is before a session (`_centreSteppers`). */
 const CONTROLS_WIDTH = 160;
 /** Shown until isled reports the timer: a fresh 25-minute focus session. */
-const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
+export const DEFAULT_STATE = {phase: 'idle', running: false, remaining_ms: 25 * 60000, duration_ms: 25 * 60000, today_sessions: 0};
 /** The lengths beside the ring: work and break. "More" shows every one (`LENGTHS`) and the switches. */
 const FRONT_LENGTHS = LENGTHS.slice(0, 2);
 /** ClutterText's room either side of an editable line (its TEXT_PADDING), in device pixels. */
@@ -87,7 +90,7 @@ class TimerPage extends Page {
             steppers.add_child(this._buildStepper(length));
         this._moreButton = this._buildRowButton('More', 'isle-stepper-name', 'isle-timer-more');
         this._moreButton.accessible_name = 'More timer settings';
-        const chevron = new St.Icon({gicon: icon('isle-chevron-right-symbolic'), icon_size: 10, opacity: 178,
+        const chevron = new St.Icon({gicon: icon('isle-chevron-right-symbolic'), icon_size: iconSize(10), opacity: 178,
             y_align: Clutter.ActorAlign.CENTER});
         this._moreButton.child.add_child(chevron);
         // Bundled icons are white pictures, which take no colour: brighter under the pointer by their opacity.
@@ -106,7 +109,7 @@ class TimerPage extends Page {
         this._reset.y_align = Clutter.ActorAlign.CENTER;
         controls.add_child(this._reset);
         const pill = new St.BoxLayout({style_class: 'isle-start-pill-box'});
-        this._playIcon = new St.Icon({gicon: icon('isle-play-symbolic'), icon_size: 13, y_align: Clutter.ActorAlign.CENTER});
+        this._playIcon = new St.Icon({gicon: icon('isle-play-symbolic'), icon_size: iconSize(13), y_align: Clutter.ActorAlign.CENTER});
         this._playLabel = label('Start', 'isle-start-pill-label');
         pill.add_child(this._playIcon);
         pill.add_child(this._playLabel);
@@ -403,8 +406,7 @@ class TimerPage extends Page {
     }
 
     /** "More": every length and the switches in the steppers' and Start's place; ✓ puts them back. A number being
-     * typed is kept. Turned over from the keyboard, the keys go to the button in the other's place (✓, or "More"),
-     * so the same key turns it back. */
+     * typed is kept. */
     _showMore(more) {
         if (more === this._more)
             return;
@@ -435,7 +437,7 @@ class TimerPage extends Page {
     _update() {
         const state = this.daemon.state.pomodoro ?? DEFAULT_STATE;
         const idle = state.phase === 'idle';
-        const remaining = this._remaining(state);
+        const remaining = remainingMs(state);
 
         this._ring.color = timerColor(state.phase);
         this._ring.progress = idle ? 0 : 1 - remaining / state.duration_ms;
@@ -449,16 +451,11 @@ class TimerPage extends Page {
         this._scheduleTick(state);
     }
 
-    /** In ms; counted locally from `ends_at_ms` while running. */
-    _remaining(state) {
-        return state.running ? Math.max(0, state.ends_at_ms - Format.nowMs()) : state.remaining_ms;
-    }
-
     /** Re-renders just after the displayed second changes. */
     _scheduleTick(state) {
         if (!this.active || !state.running)
             return;
-        const remaining = this._remaining(state);
+        const remaining = remainingMs(state);
         // At zero, isled's PhaseFinished brings the next state.
         if (remaining <= 0)
             return;

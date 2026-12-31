@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! `isled`: the Isle background service, on the session bus as `io.github.zickrian.isle.Daemon`.
-//! See `docs/dbus-api.md` for the interfaces.
-
 mod agents;
 mod app_usage;
 mod assistant;
@@ -201,6 +198,7 @@ async fn run() -> anyhow::Result<()> {
     tokio::spawn(todo::run(todo));
     tokio::spawn(app_usage::run(app_usage));
     tokio::spawn(assistant::run(assistant, own_data, assistant_commands));
+    tokio::spawn(assistant::watch_keyring(session.clone()));
 
     match zbus::Connection::system().await {
         Ok(bus) => system::spawn_watchers(bus, system),

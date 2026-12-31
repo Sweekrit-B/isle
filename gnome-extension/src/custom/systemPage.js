@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Sweekrit Bhatnagar
 
-// The System tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, and the
+// The Monitor tab: CPU, GPU and memory use with temperatures, battery power draw and fan speeds, and the
 // CoolerControl mode, the one thing it changes. Each reading is drawn as a line over the last minute. It reads
 // /proc and /sys, and asks nvidia-smi only while the discrete GPU is already awake (asking would wake it) and the
 // system-dgpu setting allows it (asking every few seconds keeps it awake). The
@@ -41,10 +41,10 @@ const COOLERCONTROL = 'http://127.0.0.1:11987';
 /** A CoolerControl access token with write access (Access Protection → Access Tokens), alone in this file, mode 0600. */
 export const TOKEN_PATH = GLib.build_filenamev([GLib.get_user_config_dir(), 'isle-custom', 'coolercontrol-token']);
 
-export const SystemPage = GObject.registerClass(
-class SystemPage extends PolledPage {
+export const MonitorPage = GObject.registerClass(
+class MonitorPage extends PolledPage {
     _init(daemon, size) {
-        super._init(daemon, size, {name: 'system', appId: 'io.missioncenter.MissionCenter.desktop', pollMs: POLL_MS,
+        super._init(daemon, size, {name: 'monitor', appId: 'io.missioncenter.MissionCenter.desktop', pollMs: POLL_MS,
             spacing: 9});
         this._sources = null;
         this._lastCpu = null;
@@ -54,7 +54,7 @@ class SystemPage extends PolledPage {
         this._backgroundCancellable = new Gio.Cancellable();
         this.connect('destroy', () => this._backgroundCancellable.cancel());
 
-        const top = box('isle-custom-row isle-system-top');
+        const top = box('isle-custom-row isle-monitor-top');
         top.add_child(caption('Last 60 seconds', {x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
         top.add_child(this.openButton());
         this.add_child(top);
@@ -64,9 +64,9 @@ class SystemPage extends PolledPage {
         this._ram = this._line('RAM');
         this._power = this._line('Power');
 
-        this._bottom = box('isle-custom-row isle-system-bottom');
+        this._bottom = box('isle-custom-row isle-monitor-bottom');
         this._bottom.add_child(new St.Icon({gicon: icon('isle-custom-fan'), icon_size: 12,
-            style_class: 'isle-system-fan', y_align: Clutter.ActorAlign.CENTER}));
+            style_class: 'isle-monitor-fan', y_align: Clutter.ActorAlign.CENTER}));
         this._fans = value('—', {x_expand: true, x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER});
         this._bottom.add_child(this._fans);
         this._coolingNote = note('', {y_align: Clutter.ActorAlign.CENTER});
@@ -105,8 +105,8 @@ class SystemPage extends PolledPage {
 
     /** A reading's row: its name, its line over the last minute, and its value now. */
     _line(name) {
-        const line = box('isle-custom-row isle-system-line');
-        const title = caption(name, {style_class: 'isle-custom-caption isle-system-name',
+        const line = box('isle-custom-row isle-monitor-line');
+        const title = caption(name, {style_class: 'isle-custom-caption isle-monitor-name',
             y_align: Clutter.ActorAlign.CENTER});
         const spark = new Sparkline({width: SPARK_WIDTH, height: SPARK_HEIGHT, autoscale: name === 'Power'});
         const text = value('—', {y_align: Clutter.ActorAlign.CENTER});

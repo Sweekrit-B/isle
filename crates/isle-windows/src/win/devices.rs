@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! What the Devices page knows on Windows, the battery's and Bluetooth's alerts, and the privacy dots.
-//!
-//! - Bluetooth: Windows' own lists of paired devices (classic and Bluetooth LE) say which are connected, and change
-//!   as they do; for each connected device, a list of its parts (all of one device share its container) reads its
-//!   battery, which Windows keeps as the parts' `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2` and changes as the device
-//!   reports it. No polling: Windows calls as anything changes, on threads of its own, and the island is told.
-//! - The computer's battery: Windows sends the island's window a power message when the charger or the level
-//!   changes; the level is then read (GetSystemPowerStatus).
-//! - The privacy dots: `privacy.rs`.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -265,7 +255,7 @@ fn follow_endpoints(
             {
                 let endpoint = endpoint(info.clone());
                 changed(&added, window, |seen| {
-                    seen.endpoints.insert(id.to_string(), endpoint);
+                    seen.endpoints.insert(id.to_string_lossy(), endpoint);
                 });
             }
             Ok(())
@@ -278,9 +268,10 @@ fn follow_endpoints(
                 && let Ok(id) = update.Id()
             {
                 changed(&updated, window, |seen| {
-                    if let Some(known) = seen.endpoints.remove(&id.to_string()) {
+                    if let Some(known) = seen.endpoints.remove(&id.to_string_lossy()) {
                         let _ = known.info.Update(update);
-                        seen.endpoints.insert(id.to_string(), endpoint(known.info));
+                        seen.endpoints
+                            .insert(id.to_string_lossy(), endpoint(known.info));
                     }
                 });
             }
@@ -294,7 +285,7 @@ fn follow_endpoints(
                 && let Ok(id) = update.Id()
             {
                 changed(&removed, window, |seen| {
-                    seen.endpoints.remove(&id.to_string());
+                    seen.endpoints.remove(&id.to_string_lossy());
                 });
             }
             Ok(())
@@ -341,7 +332,7 @@ fn endpoint(info: DeviceInformation) -> Endpoint {
     };
     let name = info
         .Name()
-        .map(|name| name.to_string())
+        .map(|name| name.to_string_lossy())
         .ok()
         .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| "Bluetooth device".into());
@@ -388,8 +379,7 @@ fn braced(guid: &GUID) -> String {
 }
 
 /// `change` made to what is seen; then each connected device's battery read (a list of its present parts with the
-/// battery property) and those no longer connected let go, those lists started and stopped once `seen` is free
-/// again (so none of their news ever waits on it); and the island told.
+/// battery property) and those no longer connected let go, those lists started and stopped once `seen` is free again.
 fn changed(shared: &Arc<Mutex<Seen>>, window: isize, change: impl FnOnce(&mut Seen)) {
     let (start, stop) = {
         let Ok(mut seen) = shared.lock() else {
@@ -712,7 +702,7 @@ impl App {
         let was = self.island.devices.available();
         self.island.devices.devices = devices;
         // Redrawn only where it shows: its tab came or went, or its page is open.
-        if was != self.island.devices.available() || self.island.showing() == Some(Kind::Devices) {
+        if was != self.island.devices.available() || self.island.shows_data(Kind::Devices) {
             self.island.changed(&self.graphics, &self.settings);
         }
     }

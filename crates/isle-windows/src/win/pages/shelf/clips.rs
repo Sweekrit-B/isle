@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-//! The Shelf's Clipboard tab (gnome-extension/src/pages/clips.js): a sideways strip of cards, pinned first, then
-//! newest; each its picture, its file, its link or its text, its pin, program and age at its top left, and under the
-//! pointer pin, a hand-off to Files and × at its top right. A click copies one back. In the bar, filters by kind and
-//! the trash, which asks "Clear all" before it clears.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -69,9 +64,8 @@ pub const REMOVE: Duration = Duration::from_millis(150);
 const FEEDBACK_FADE: Duration = Duration::from_millis(200);
 /// The strip fades out over 18 px at an end with more beyond it (`-st-hfade-offset`).
 const FADE: f64 = 18.0;
-/// The filters' icons (13 px, 5 px above and below and 7 at their sides) and the bar's buttons: Search's 13 px and
-/// the trash's 14, 6 px round (`.isle-button-small`); "Clear all" 5 px above and below, 12 at its sides; how long it
-/// waits for its click (CONFIRM_MS).
+/// The filters' icons (13 px, 5 px above and below and 7 at their sides) and the bar's buttons: Search's 13 px and the
+/// trash's 14, 6 px round (`.isle-button-small`); "Clear all" 5 px above and below, 12 at its sides.
 const FILTER_ICON: f64 = 13.0;
 const FILTER_PADDING: (f64, f64) = (5.0, 7.0);
 const TRASH_ICON: f64 = 14.0;
@@ -114,9 +108,8 @@ pub enum ClipAsk {
     Search,
 }
 
-/// The search (`.isle-shelf-field`): a field 29 px tall in place of its button, 12 px in either side, its 12 px
-/// glass at the left 6 px before the words; its button round, its icon 13; 8 px between the controls
-/// (`.isle-shelf-controls`).
+/// The search (`.isle-shelf-field`): a field 29 px tall in place of its button, 12 px in either side, its 12 px glass
+/// at the left 6 px before the words; its button round, its icon 13; 8 px between the controls.
 const SEARCH_HEIGHT: f64 = 29.0;
 const SEARCH_PADDING: f64 = 12.0;
 const SEARCH_ICON: f64 = 12.0;
@@ -178,6 +171,12 @@ pub(super) enum Cut {
 }
 
 impl Words {
+    pub(super) fn trim(&self) {
+        let mut laid = self.laid.borrow_mut();
+        laid.clear();
+        laid.shrink_to_fit();
+    }
+
     fn format(&self, cx: &Cx, size: f64, weight: u16, mono: bool) -> Option<Format> {
         let key = ((size * cx.scale * 100.0).round() as u32, weight, mono);
         if let Some(format) = self.formats.borrow().get(&key) {
@@ -418,6 +417,12 @@ impl ClipsView {
         for image in self.images.borrow_mut().values_mut() {
             image.forget_device();
         }
+    }
+
+    /// Drops cached DirectWrite card layouts and GPU bitmaps while the island is closed and idle.
+    pub fn trim_idle(&self) {
+        self.words.trim();
+        self.forget_device();
     }
 
     /// The history as it is now (pinned first, then newest), and whether it is off.
@@ -855,12 +860,12 @@ impl ClipsView {
                         cx.context.GetTransform(&mut before);
                         cx.context.SetTransform(
                             &(Matrix3x2 {
-                                M11: k as f32,
-                                M12: 0.0,
-                                M21: 0.0,
-                                M22: k as f32,
-                                M31: (mx - k * mx) as f32,
-                                M32: (my - k * my) as f32,
+                                m11: k as f32,
+                                m12: 0.0,
+                                m21: 0.0,
+                                m22: k as f32,
+                                m31: (mx - k * mx) as f32,
+                                m32: (my - k * my) as f32,
                             } * before),
                         );
                     }
@@ -906,7 +911,7 @@ impl ClipsView {
             (
                 "isle-clipboard",
                 "Clipboard history is off",
-                "Turn it on in Isle\u{2019}s settings",
+                "Turn it on in Settings \u{2192} Pages \u{2192} Clipboard",
             )
         } else {
             (
@@ -1382,12 +1387,12 @@ fn cover(
             Some(&D2D1_BRUSH_PROPERTIES {
                 opacity: cx.alpha as f32,
                 transform: Matrix3x2 {
-                    M11: k as f32,
-                    M12: 0.0,
-                    M21: 0.0,
-                    M22: k as f32,
-                    M31: dx as f32,
-                    M32: dy as f32,
+                    m11: k as f32,
+                    m12: 0.0,
+                    m21: 0.0,
+                    m22: k as f32,
+                    m31: dx as f32,
+                    m32: dy as f32,
                 },
             }),
         )?;
@@ -1451,12 +1456,12 @@ fn fade_layer(cx: &Cx, view: Rect, left: bool, right: bool) -> bool {
         let Ok(brush) = cx.context.CreateLinearGradientBrush(
             &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                 startPoint: Vector2 {
-                    X: view.x as f32,
-                    Y: 0.0,
+                    x: view.x as f32,
+                    y: 0.0,
                 },
                 endPoint: Vector2 {
-                    X: view.right() as f32,
-                    Y: 0.0,
+                    x: view.right() as f32,
+                    y: 0.0,
                 },
             },
             None,

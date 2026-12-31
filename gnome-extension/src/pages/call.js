@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// The call going on, with round controls: a live preview of the call's window (you and
-// whoever you call), its app and duration, mute, and a way back. It only has a tab during a call.
-
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -11,7 +8,7 @@ import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {VERTICAL, onUiScale, px, uiScale} from '../compat.js';
+import {VERTICAL, iconSize, onUiScale, px, uiScale} from '../compat.js';
 import {PAGE_HEIGHT} from '../expanded.js';
 import * as Format from '../format.js';
 import {roundCorners} from '../glass.js';
@@ -69,7 +66,7 @@ class WindowPreview extends St.Widget {
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._appIcon = new St.Icon({icon_size: 40, x_align: Clutter.ActorAlign.CENTER});
+        this._appIcon = new St.Icon({icon_size: iconSize(40), x_align: Clutter.ActorAlign.CENTER});
         this._hint = label('', 'isle-call-hint', {x_align: Clutter.ActorAlign.CENTER});
         this._placeholder.add_child(this._appIcon);
         this._placeholder.add_child(this._hint);
@@ -78,7 +75,7 @@ class WindowPreview extends St.Widget {
         this._corners.connect('repaint', area => this._repaintCorners(area));
         this._hover = new St.Bin({
             style_class: 'isle-call-preview-hover',
-            child: new St.Icon({gicon: icon('isle-open-symbolic'), icon_size: 16}),
+            child: new St.Icon({gicon: icon('isle-open-symbolic'), icon_size: iconSize(16)}),
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
             opacity: 0,
@@ -249,7 +246,7 @@ class CallPage extends Page {
 
         const side = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style_class: 'isle-call-side'});
         const head = new St.BoxLayout({style_class: 'isle-call-head'});
-        this._appIcon = new St.Icon({icon_size: 20, y_align: Clutter.ActorAlign.CENTER});
+        this._appIcon = new St.Icon({icon_size: iconSize(20), y_align: Clutter.ActorAlign.CENTER});
         this._name = label('', 'isle-call-name');
         this._name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         head.add_child(this._appIcon);
@@ -293,7 +290,7 @@ class CallPage extends Page {
     _control(iconName, caption, onClick) {
         const button = new St.Button({
             style_class: 'isle-call-control',
-            child: new St.Icon({gicon: icon(iconName), icon_size: 18}),
+            child: new St.Icon({gicon: icon(iconName), icon_size: iconSize(18)}),
             can_focus: true,
             accessible_name: caption,
             x_align: Clutter.ActorAlign.CENTER,

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// Integration with GNOME Shell itself: the top bar, the volume/brightness
-// OSD and keyboard state. Everything here is undone in `destroy()`.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
@@ -13,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
+import {alongTop, centreRoom} from './barRules.js';
 import {clutterBackend, uiScale} from './compat.js';
 import * as Format from './format.js';
 import {normalized, restyle} from './panelStyle.js';
@@ -49,8 +48,6 @@ export const REACH_PX = 5;
 const WINDOW_SETTLE_MS = 400;
 
 // Restyles the top bar around the island (black or glass) and hides the clock and its calendar menu.
-// Signals: `height-changed`, `style-changed` (`blendsIn` may have changed), `calendar-requested` (Super+V, with
-// the island's page to open: 'clipboard', 'calendar', or null for its usual one).
 export class TopBar extends Signals.EventEmitter {
     /** Hides the clock at once; Super+V comes to Isle, which opens what Settings say. */
     constructor(settings) {
@@ -63,7 +60,7 @@ export class TopBar extends Signals.EventEmitter {
         this._clockFocus = this._dateMenu.can_focus;
         this._clockShown = false;
         this._closeLater = 0;
-        /** The width kept clear for the island in the bar's centre (see `reserveWidth`), in stage px. */
+        /** The island's width with its shoulders, kept clear in the bar's centre (see `reserveWidth`), in stage px. */
         this._reserved = -1;
         this._spacer = null;
         this._movedAway = this._clockMovedAway();
@@ -99,7 +96,7 @@ export class TopBar extends Signals.EventEmitter {
         ];
         // Another extension may move the bar off the top (to the bottom of the screen, say): the island then
         // hangs from the main display's top edge, as on any other display, and the bar is left as that one has it.
-        this._atTop = this._isAtTop();
+        ({atTop: this._atTop, offset: this._offset, height: this._barHeight} = this._readBar());
         this._applyStyle();
         this._styleChanged = Main.panel.connect('notify::style', () => this._onPanelStyle());
         this._windowWatch = [];
@@ -111,13 +108,30 @@ export class TopBar extends Signals.EventEmitter {
         if (this._dragButtonWas === 0)
             this._dragGesture.required_button = PRIMARY_BUTTON;
 
-        this._heightChanged = Main.panel.connect('notify::height', () => this.emit('height-changed'));
+        // Laid out anew: its height is the one laid out now.
+        this._heightChanged = Main.panel.connect('notify::height', () => {
+            this._barHeight = Main.panel.height;
+            this.emit('height-changed');
+        });
+        // Moved, or put elsewhere: its box to the bottom (Just Perfection) or into the overview alone, or the bar
+        // itself into another extension's panel (Dash to Panel), which moves it within (its margins).
         const panelBox = Main.layoutManager.panelBox;
-        this._barMoved = ['notify::x', 'notify::y'].map(signal => panelBox.connect(signal, () => this._onBarMoved()));
+        this._barMoved = [
+            ...['notify::x', 'notify::y', 'parent-set'].map(signal => [panelBox, panelBox.connect(signal, () => this._barMovedLater())]),
+            [Main.panel, Main.panel.connect('parent-set', () => {
+                this._watchHolder();
+                this._barMovedLater();
+            })],
+        ];
+        this._holderWatch = null;
+        this._watchHolder();
+        // Read again once the stage is first laid out: another extension's panel may hold the bar by then.
+        this._barMovedLater();
+        // Other items in the bar's centre (another extension's) keep clear of the island as they come, go and resize.
+        this._centreChanged = Main.panel._centerBox.connect('notify::allocation', () => this._centreLater());
 
-        // GNOME's calendar shortcut (Super+V, Super+M) always opens the island, on the page Settings say (`superV`);
-        // it used to fall to GNOME's menu, which never opened for the hidden clock (#50). No shortcut of Isle's own,
-        // nothing in GNOME's settings. The hidden clock's menu is closed again should anything else open it.
+        // GNOME's calendar shortcut (Super+V, Super+M) always opens the island, on the page Settings say (`superV`); it
+        // used to fall to GNOME's menu, which never opened for the hidden clock (#50).
         this._takeToggle();
         this._barClock = null;
         this._syncBarClock();
@@ -142,8 +156,7 @@ export class TopBar extends Signals.EventEmitter {
     }
 
     /** The hidden clock's menu is not among the bar's: with one of those open, ← → (Ctrl+Alt+arrows too) and the
-     * pointer moving along the bar opened the next, the calendar's included (#61). Nor can the clock take the
-     * keyboard. Both given back with the clock. */
+     * pointer moving along the bar opened the next, the calendar's included (#61). */
     _syncClockMenu() {
         const manager = Main.panel.menuManager;
         const shown = this._dateMenuShown;
@@ -160,29 +173,71 @@ export class TopBar extends Signals.EventEmitter {
 
     /** Whether the bar runs along the top of `monitor`: the main display's, unless another extension moved it. */
     isOn(monitor) {
-        return Boolean(monitor) && monitor === Main.layoutManager.primaryMonitor && this._isAtTop();
+        return Boolean(monitor) && monitor === Main.layoutManager.primaryMonitor && this._atTop;
     }
 
-    /** Where GNOME puts it, or above, slid out of sight (Hide Top Bar): in the main display's upper half. */
-    _isAtTop() {
-        const monitor = Main.layoutManager.primaryMonitor;
-        const {x, y} = Main.layoutManager.panelBox;
-        return !monitor || (y < monitor.y + monitor.height / 2 && x >= monitor.x && x < monitor.x + monitor.width);
+    /** The bar as laid out: whether it runs along the top (see barRules.js), how far below the main display's top it
+     * starts, and how tall it is, where it is drawn (another extension's panel may hold it). */
+    _readBar() {
+        const {primaryMonitor: monitor, uiGroup} = Main.layoutManager;
+        // Its place in GNOME's UI group, not on the stage: a session that starts on the desktop grows that whole group,
+        // the island in it, from 75%, and a bar read meanwhile was taken to be as far down as it was drawn just then.
+        let {x, y} = Main.panel.apply_relative_transform_to_point(uiGroup, new Graphene.Point3D());
+        let height = Main.panel.get_allocation_box().get_height();
+        if (!Number.isFinite(y))
+            ({x, y} = Main.layoutManager.panelBox);
+        if (!Number.isFinite(height))
+            height = Main.panel.height;
+        return {
+            atTop: alongTop({monitor, x, y, overviewOnly: Main.layoutManager.overviewGroup.contains(Main.panel)}),
+            offset: monitor ? Math.max(0, Math.round(y - monitor.y)) : 0,
+            height,
+        };
     }
 
-    /** Tells the island once the bar comes to the top or leaves it, not as it slides. */
-    _onBarMoved() {
-        const atTop = this._isAtTop();
-        if (atTop === this._atTop)
+    /** Watches what holds the bar (GNOME's box, or another extension's panel) for being laid out anew. */
+    _watchHolder() {
+        if (this._holderWatch)
+            this._holderWatch[0].disconnect(this._holderWatch[1]);
+        const holder = Main.panel.get_parent();
+        this._holderWatch = holder ? [holder, holder.connect('notify::allocation', () => this._barMovedLater())] : null;
+    }
+
+    /** Looked at once the bar is laid out where it went: until then it still reads as where it was. */
+    _barMovedLater() {
+        if (this._barLater)
             return;
-        this._atTop = atTop;
-        this._applyStyle();
-        this.emit('moved');
+        this._barLater = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._barLater = 0;
+            this._onBarMoved();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
-    /** In stage pixels; it changes with the compact and notch styles. */
+    /** Tells the island once the bar comes to the top or leaves it (not as it slides), or starts lower or higher. */
+    _onBarMoved() {
+        const {atTop, offset, height} = this._readBar();
+        const resized = offset !== this._offset || height !== this._barHeight;
+        this._offset = offset;
+        this._barHeight = height;
+        if (atTop !== this._atTop) {
+            this._atTop = atTop;
+            this._applyStyle();
+            this.emit('moved');
+        } else if (resized) {
+            this.emit('height-changed');
+        }
+    }
+
+    /** How far below the main display's top the bar starts, in stage pixels: another extension's floating bar (Dash
+     * to Panel's margins); none slid above it (Hide Top Bar). */
+    get offset() {
+        return this._offset;
+    }
+
+    /** Where the bar ends below the main display's top, in stage pixels: its offset, and its height as laid out. */
     get height() {
-        return Main.panel.height;
+        return this._offset + (Main.panel.mapped ? this._barHeight : Main.panel.height);
     }
 
     /** The space below the closed island inside the bar, in stage pixels: part of `height`. */
@@ -191,8 +246,7 @@ export class TopBar extends Signals.EventEmitter {
     }
 
     /** The island's page Super+V opens: 'clipboard' or 'calendar' (Settings; 'gnome', from before, reads as the
-     * calendar), the other one if that page is left out of the island, null with both left out (its usual page), or
-     * 'none' when Settings took Super+V off. */
+     * calendar), the other one if that page is left out of the island, null with both left out (its usual page). */
     get superV() {
         const setting = this._settings.get_string('super-v');
         if (setting === 'none')
@@ -303,17 +357,43 @@ export class TopBar extends Signals.EventEmitter {
         return this.colors && this.opacity >= 100 && this._settings.get_string('island-theme') === 'black';
     }
 
-    /** Keeps the top bar's centre clear for the island: GNOME's clock there takes its width, or Isle's spacer once
-     * another extension moved the clock away. */
-    reserveWidth(width, footprint = width) {
-        this._reserved = Math.ceil(width);
-        (this._spacer ?? this._dateMenu).set_width(this._reserved);
-        // Its shoulders reach past the centre GNOME keeps for it: Isle's clock keeps clear of them too.
+    /** Keeps the top bar's centre clear for the island, `footprint` px wide with its shoulders: GNOME's clock there
+     * takes that room, or Isle's spacer once another extension moved the clock away. */
+    reserveWidth(footprint) {
         const span = Math.ceil(footprint);
-        if (span !== this._footprint) {
-            this._footprint = span;
-            this._fitLater();
-        }
+        if (span === this._reserved)
+            return;
+        this._reserved = span;
+        this._syncReserved();
+        this._fitLater();
+    }
+
+    /** The room kept in the centre: the island's, grown by what the centre's other items (another extension's) put
+     * on one side more than the other (see barRules.js). Set only as it changes: setting it lays the bar out again. */
+    _syncReserved() {
+        if (this._reserved < 0 || this._clockShown)
+            return;
+        const holder = this._spacer ?? this._dateMenu;
+        const box = Main.panel._centerBox;
+        const items = box.get_children();
+        const at = items.indexOf(this._spacer ?? this._dateMenu.container);
+        const spacing = box.layout_manager?.spacing ?? 0;
+        const side = list => list.filter(item => item.visible)
+            .reduce((sum, item) => sum + item.get_preferred_width(-1)[1] + spacing, 0);
+        const width = at < 0 ? this._reserved : centreRoom(this._reserved, side(items.slice(0, at)), side(items.slice(at + 1)));
+        if (!holder.natural_width_set || holder.natural_width !== width)
+            holder.set_width(width);
+    }
+
+    /** The centre's items looked at again before the next frame, not while the bar is being laid out. */
+    _centreLater() {
+        if (this._centringLater)
+            return;
+        this._centringLater = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+            this._centringLater = 0;
+            this._syncReserved();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     /** Shows GNOME's own clock in the top bar while the island is on another display. */
@@ -369,15 +449,14 @@ export class TopBar extends Signals.EventEmitter {
         if (shown)
             this._dateMenu.set_width(-1);
         if (this._reserved >= 0 && !this._clockShown)
-            (this._spacer ?? this._dateMenu).set_width(this._reserved);
+            this._syncReserved();
         // The island on another display: no room to keep in this bar's centre.
         else if (this._clockShown)
             this._spacer?.set_width(0);
     }
 
     /** Isle's own clock in the bar where Settings put it (#62), left or right, after what is there already: an item
-     * of Isle's own, never another's moved. None while GNOME's own clock shows in the island's place. `again`: made
-     * anew, in its new place. */
+     * of Isle's own, never another's moved. None while GNOME's own clock shows in the island's place. */
     _syncBarClock({again = false} = {}) {
         const side = this._settings.get_string('top-bar-clock');
         const wanted = side !== 'off' && !this._clockShown;
@@ -438,8 +517,7 @@ export class TopBar extends Signals.EventEmitter {
     }
 
     /** Isle's clock is the extra on its side: it shows only while that side has room for it beside what the other
-     * items need, never pushing them (or itself) over the island. GNOME gives each side half the bar beside the
-     * centre, and a side wider than that spills towards it. Judged on the others' width alone, so it never flickers. */
+     * items need, never pushing them (or itself) over the island. */
     _fitBarClock() {
         const clock = this._barClock?.container;
         const box = clock?.get_parent();
@@ -447,7 +525,7 @@ export class TopBar extends Signals.EventEmitter {
             return;
         const [, centre] = Main.panel._centerBox.get_preferred_width(-1);
         // GNOME's half beside the centre, or what the island leaves beside it, centred on the display, whichever is less.
-        const room = Math.max(0, Math.min(Main.panel.width - centre, Main.panel.width - (this._footprint ?? 0)) / 2);
+        const room = Math.max(0, Math.min(Main.panel.width - centre, Main.panel.width - Math.max(0, this._reserved)) / 2);
         const [, all] = box.get_preferred_width(-1);
         const [, own] = clock.get_preferred_width(-1);
         const others = all - (clock.visible ? own : 0);
@@ -479,18 +557,15 @@ export class TopBar extends Signals.EventEmitter {
         this.emit('calendar-requested', hidden ? null : 'calendar');
     }
 
-    /** Colour and style classes from the settings; remembers `blendsIn` to spot a change. Off the top, none:
-     * the bar there is another extension's to style, and Isle's colour and height would set it apart from
-     * that extension's bars on the other displays. */
+    /** Colour and style classes from the settings; remembers `blendsIn` to spot a change. */
     _applyStyle() {
         this._blended = this.blendsIn;
         this._syncColor();
         const inBar = this._settings.get_boolean('island-in-top-bar');
         this._gap = inBar && this._settings.get_boolean('notch-gap') ? GAP_PX : 0;
         const styled = this._atTop;
-        // The bar's height changes with these; `height-changed` re-lays out the island.
-        // Its colour left to the theme or another extension (#63): nor its text's white and shadow, which go with
-        // Isle's colours. Its height is still Isle's, round the island.
+        // The bar's height changes with these; `height-changed` re-lays out the island. Its colour left to the theme or
+        // another extension (#63): nor its text's white and shadow, which go with Isle's colours.
         const colored = styled && this.colors;
         setStyleClasses(Main.panel, {
             [BAR_CLASS]: colored,
@@ -572,7 +647,10 @@ export class TopBar extends Signals.EventEmitter {
         Main.panel.disconnect(this._heightChanged);
         Main.panel.disconnect(this._styleChanged);
         this._unwatchWindows();
-        this._barMoved.forEach(id => Main.layoutManager.panelBox.disconnect(id));
+        this._barMoved.forEach(([source, id]) => source.disconnect(id));
+        if (this._holderWatch)
+            this._holderWatch[0].disconnect(this._holderWatch[1]);
+        Main.panel._centerBox.disconnect(this._centreChanged);
         if (this._dragButtonWas === 0 && this._dragGesture.required_button === PRIMARY_BUTTON)
             this._dragGesture.required_button = 0;
         this._dateMenu.menu.disconnect(this._menuChanged);
@@ -583,9 +661,15 @@ export class TopBar extends Signals.EventEmitter {
         if (this._movedLater)
             global.compositor.get_laters().remove(this._movedLater);
         this._movedLater = 0;
+        if (this._centringLater)
+            global.compositor.get_laters().remove(this._centringLater);
+        this._centringLater = 0;
         if (this._fitting)
             GLib.source_remove(this._fitting);
         this._fitting = 0;
+        if (this._barLater)
+            GLib.source_remove(this._barLater);
+        this._barLater = 0;
         this._barClock?.destroy();
         this._barClock = null;
         this._spacer?.destroy();
@@ -640,10 +724,7 @@ function setStyleClasses(actor, classes) {
 }
 
 // Routes GNOME's volume and brightness OSDs to `handler` (icon, label, level, maxLevel, and for one about some displays
-// only, their levels by display index). It returns true when it showed it, false for GNOME to show its own, or the
-// indexes of the displays it showed it for: GNOME shows it on the others.
-// GNOME 46–48: `show(monitorIndex, icon, label, level, maxLevel)` (-1: all); 49: `show(icon, label, levels)` for some
-// displays (brightness), `showAll()` for all.
+// only, their levels by display index).
 export class OsdHook {
     /** Wraps whichever of `show` and `showAll` this GNOME has. */
     constructor(handler) {

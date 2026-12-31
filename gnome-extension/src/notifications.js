@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 zickrian
 
-// GNOME's notifications via the island, which replaces the clock where GNOME shows them. Hides GNOME's
-// banners and emits `banner` by GNOME's rules; Do Not Disturb is GNOME's own "show banners" setting.
-
 import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -29,12 +26,12 @@ export class NotificationCenter extends Signals.EventEmitter {
         this._isleSettings = isleSettings;
         /** Whether Isle's own event alert stands in for the calendar reminder with this id, as (id) => boolean. */
         this.remindsOf = null;
+        block.centres++;
         this._bannersChanged = isleSettings.connect('changed::gnome-banners', () => this._syncBanners());
         this._syncBanners();
-        this._eventAlertsChanged = isleSettings.connect('changed::event-alerts', () => {
-            for (const source of this._sources.keys())
-                this._dropReminders(source);
-        });
+        // Held for it through the lock screen: the block is this centre's from here.
+        block.held = false;
+        this._eventAlertsChanged = isleSettings.connect('changed::event-alerts', () => this.dropReminders());
 
         for (const source of this._tray.getSources())
             this._watch(source);
@@ -71,6 +68,13 @@ export class NotificationCenter extends Signals.EventEmitter {
         this._settings.set_boolean('show-banners', !on);
     }
 
+    /** Takes away the calendar reminders listed that Isle's event alerts stand in for: event alerts turned on, or
+     * Isle's alert on screen now (a reminder that came in the moment before it is its own). */
+    dropReminders() {
+        for (const source of this._sources.keys())
+            this._dropReminders(source);
+    }
+
     /** Marks every notification as seen, clearing the unread dot. */
     acknowledgeAll() {
         const unseen = [...this._sources.keys()].flatMap(source => source.notifications)
@@ -93,39 +97,10 @@ export class NotificationCenter extends Signals.EventEmitter {
 
     /** Blocks or unblocks GNOME's banners to match the setting. */
     _syncBanners() {
-        if (this._gnomeBanners && this._blocking)
-            this._unblockBanners();
-        else if (!this._gnomeBanners && !this._blocking)
-            this._blockBanners();
-    }
-
-    // GNOME's banners are hidden by keeping the tray's `bannerBlocked` set. The calendar and overview set
-    // it too, so their requests are remembered and applied again when the extension stops.
-    _blockBanners() {
-        this._blocking = true;
-        const tray = this._tray;
-        // The tray only has a setter, so read the field behind it.
-        this._requestedBlock = tray._bannerBlocked;
-        const center = this;
-        Object.defineProperty(tray, 'bannerBlocked', {
-            configurable: true,
-            get() {
-                return center._requestedBlock;
-            },
-            set(blocked) {
-                center._requestedBlock = blocked;
-            },
-        });
-        tray._bannerBlocked = true;
-        tray._updateState();
-    }
-
-    // Drops the override and hands the tray back the block others asked for.
-    _unblockBanners() {
-        this._blocking = false;
-        delete this._tray.bannerBlocked;
-        this._tray._bannerBlocked = !this._requestedBlock;
-        this._tray.bannerBlocked = this._requestedBlock;
+        if (this._gnomeBanners && block.on)
+            unblockBanners(this._tray);
+        else if (!this._gnomeBanners && !block.on)
+            blockBanners(this._tray);
     }
 
     /** Follows a source's notifications coming, going and asking for banners. */
@@ -153,9 +128,8 @@ export class NotificationCenter extends Signals.EventEmitter {
         this.emit('changed');
     }
 
-    /** Whether `notification` is a calendar reminder Isle's own event alert stands in for: clicked, they
-     * opened a window of their own, and came on top of Isle's, which has the meeting's Join. Under Do Not
-     * Disturb Isle alerts of nothing, so the reminder stays; see `CalendarPage.remindsOf` for which others. */
+    /** Whether `notification` is a calendar reminder Isle's own event alert stands in for: clicked, they opened a
+     * window of their own, and came on top of Isle's, which has the meeting's Join. */
     _standsInFor(source, notification) {
         const app = source.policy?.id ?? source.app?.get_id?.()?.replace(/\.desktop$/, '');
         if (!CALENDAR_REMINDERS.includes(app) || !this._isleSettings.get_boolean('event-alerts') || this.dnd)
@@ -234,9 +208,49 @@ export class NotificationCenter extends Signals.EventEmitter {
         this._settings.disconnect(this._settingsChanged);
         this._isleSettings.disconnect(this._bannersChanged);
         this._isleSettings.disconnect(this._eventAlertsChanged);
-        if (this._blocking)
-            this._unblockBanners();
+        block.centres--;
+        if (block.on && !block.held)
+            unblockBanners(this._tray);
     }
+}
+
+// GNOME's banners are hidden by keeping the tray's `bannerBlocked` set. The calendar and overview set it too, so their
+// requests are remembered and applied again when the extension stops.
+const block = {on: false, requested: false, held: false, centres: 0};
+
+function blockBanners(tray) {
+    block.on = true;
+    // The tray only has a setter, so read the field behind it.
+    block.requested = tray._bannerBlocked;
+    Object.defineProperty(tray, 'bannerBlocked', {
+        configurable: true,
+        get() {
+            return block.requested;
+        },
+        set(blocked) {
+            block.requested = blocked;
+        },
+    });
+    tray._bannerBlocked = true;
+    tray._updateState();
+}
+
+// Drops the override and hands the tray back the block others asked for.
+function unblockBanners(tray) {
+    block.on = false;
+    delete tray.bannerBlocked;
+    tray._bannerBlocked = !block.requested;
+    tray.bannerBlocked = block.requested;
+}
+
+/** While held (the screen is locked, the island taken down until it unlocks), GNOME's banners stay blocked with no
+ * centre there: unlocked, GNOME would else show what waited as its own banners before the island is back (#106). */
+export function holdBanners(held, blocking = false) {
+    block.held = held;
+    if (held && blocking && !block.on)
+        blockBanners(Main.messageTray);
+    else if (!held && block.on && block.centres === 0)
+        unblockBanners(Main.messageTray);
 }
 
 /** Plain text of a notification body that may contain Pango markup. */
